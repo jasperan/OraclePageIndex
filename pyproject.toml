@@ -33,6 +33,7 @@ include = ["oracle_pageindex*", "api*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+strict_markers = true
 markers = [
     "integration: tests that require a live Oracle database",
 ]
