@@ -3,6 +3,7 @@
 import socket
 
 import pytest
+import tiktoken
 
 
 @pytest.fixture(autouse=True)
@@ -23,3 +24,18 @@ def _mocked_tests_open_no_connections(request, monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+
+
+class _OfflineEncoding:
+    """One token per four characters, close enough to cl100k_base for budget tests."""
+
+    def encode(self, text):
+        return list(range(0, len(text), 4))
+
+
+@pytest.fixture(autouse=True)
+def _offline_tokenizer(request, monkeypatch):
+    """tiktoken downloads its vocabulary on first use, so unmarked tests get a stub encoding."""
+    if request.node.get_closest_marker("integration"):
+        return
+    monkeypatch.setattr(tiktoken, "get_encoding", lambda name: _OfflineEncoding())
