@@ -1,7 +1,7 @@
 import { el, plural, svg } from "./dom.js";
 import { relationLabel } from "./relations.js";
 
-const FOUND_BY = { text: "by its words", vector: "by its meaning", graph: "through the graph", tree: "from the contents" };
+const FOUND_BY = { text: "words", vector: "meaning", graph: "graph", tree: "contents" };
 
 /**
  * The route from the question to the pages, in three columns: names in the question, facts the graph
@@ -38,9 +38,9 @@ export function evidenceMap(evidence, cited, openPassage, showEntity) {
   for (const p of passages) {
     const marker = cited.get(p.passage_id) ?? null;
     add(`p${p.passage_id}`, el("button", {
-      className: marker === null ? "node passage minor" : "node passage", title: `Found ${p.found_by.map((c) => FOUND_BY[c]).join(" and ") || "by fusion"}`,
+      className: marker === null ? "node passage minor" : "node passage", title: p.heading.split(" > ").at(-1),
       onclick: () => openPassage(p, marker),
-    }, el("span", {}, `Page ${p.page}`), el("small", {}, p.heading.split(" > ").at(-1)),
+    }, el("span", {}, `Page ${p.page}`), el("small", {}, p.found_by.map((c) => FOUND_BY[c]).join(", ")),
       marker === null ? "" : el("span", { className: "cite" }, String(marker))));
   }
   const viaFact = new Set(edges.map(([a, b]) => `${a} ${b}`));
@@ -54,7 +54,7 @@ export function evidenceMap(evidence, cited, openPassage, showEntity) {
     el("div", { className: "column" }, el("h3", {}, title), ...[...nodes].filter(([k]) => k.startsWith(prefix)).map(([, n]) => n));
   const map = el("div", { className: "map" }, lines,
     column(seeds.size ? "Named in the question" : "No known names in the question", "e"),
-    column(facts.length ? "Facts in the graph" : "", "f"), column("Passages read", "p"));
+    column(facts.length ? "Facts in the graph" : "", "f"), column("Passages read, found by", "p"));
 
   const paths = edges.map(([from, to, kind = ""]) => {
     const isCited = to.startsWith("p") && cited.has(Number(to.slice(1)));

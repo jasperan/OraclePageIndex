@@ -1,13 +1,24 @@
 import { el } from "./dom.js";
 
 /**
- * Render the small part of Markdown that models use in short answers: paragraphs, lists, bold.
+ * Render the small part of Markdown that models use in short answers: paragraphs, lists, tables, bold.
  * `cite(n)` returns a click handler for citation [n], or nothing if there is no such passage.
  */
 export function renderAnswer(target, text, cite) {
   const blocks = [];
   let list = null;
+  let table = null;
   for (const line of text.split("\n")) {
+    if (/^\s*\|/.test(line)) {
+      list = null;
+      if (/^[\s|:-]+$/.test(line)) continue; // the rule under the header
+      const cells = line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      if (!table) blocks.push(el("div", { className: "table" }, (table = el("table"))));
+      table.append(el("tr", {}, ...cells.map((c) =>
+        el(table.rows.length ? "td" : "th", { className: /^[$€£(–—-]*\d/.test(c) ? "number" : "" }, ...inline(c, cite)))));
+      continue;
+    }
+    table = null;
     const item = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)/);
     if (item) {
       const tag = item[1] ? "ol" : "ul";

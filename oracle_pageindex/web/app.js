@@ -6,7 +6,8 @@ import { reader } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
 
-const state = { documents: [], sessionId: null, busy: false };
+const state = { documents: [], sessionId: null, running: null }; // running: aborts the question being answered
+const overlay = matchMedia("(max-width: 1180px)"); // the page viewer covers the conversation
 
 async function get(path) {
   const response = await fetch(path);
@@ -14,11 +15,32 @@ async function get(path) {
   return response.json();
 }
 
+let failed = null;
+
+/** Wrap an action so that a failure is shown, with a way to try again, instead of leaving a blank. */
+const attempt = (action) => async (...args) => {
+  try {
+    await action(...args);
+    if (failed === action) $("problem").hidden = true;
+  } catch (e) {
+    failed = action;
+    $("problem").replaceChildren(`${e.message}. `, el("button", { onclick: () => attempt(action)(...args) }, "Try again"));
+    $("problem").hidden = false;
+  }
+};
+
+function remember(sessionId) {
+  state.sessionId = sessionId;
+  $("new-conversation").hidden = !sessionId;
+  history.replaceState(null, "", `${location.pathname}${sessionId ? `?conversation=${sessionId}` : ""}${location.hash}`);
+}
+
 // -- library ------------------------------------------------------------------------------------
 
 async function loadLibrary() {
   const { documents, stats, model } = await get("/api/library");
   state.documents = documents;
+  document.body.classList.toggle("empty", !documents.length);
   reader.documents = documents;
   $("documents").replaceChildren(
     ...documents.map((d) =>
@@ -28,7 +50,6 @@ async function loadLibrary() {
   $("stats").textContent =
     `${plural(stats.passages, "passage")}, ${plural(stats.entities, "entity", "entities")}, ` +
     `${plural(stats.relations, "relation")}. Answers by ${model}.`;
-  await welcome();
 }
 
 let outlineOf = null;
@@ -70,7 +91,9 @@ async function showOutline(docId) {
     isOpen.has(id) ? isOpen.delete(id) : isOpen.add(id);
     refresh();
   }
-  $("outline").replaceChildren(...sections.map(row));
+  const unread = state.documents.find((d) => d.doc_id === docId).unread_pages;
+  $("outline").replaceChildren(...sections.map(row), unread.length ? el("p", {},
+    `No text could be read on ${unread.length > 1 ? "pages" : "page"} ${unread.slice(0, 12).join(", ")}${unread.length > 12 ? " and others" : ""}.`) : "");
   $("outline").locate = (page, section) => {
     // Without a passage to go by, show the first section that starts on the page, or the one that runs across it.
     const here = rows.get(section)?.section ?? sections.find((s) => s.start_page === page) ??
@@ -86,17 +109,15 @@ async function showOutline(docId) {
   refresh();
 }
 
-reader.onchange = async (docId, page, section) => {
-  for (const b of $("documents").children) {
-    b.toggleAttribute("aria-current", Number(b.dataset.doc) === docId);
-  }
+reader.onchange = attempt(async (docId, page, section) => {
+  for (const b of $("documents").children) b.ariaCurrent = String(Number(b.dataset.doc) === docId);
   await showOutline(docId);
   $("outline").locate?.(page, section);
-};
+});
 
 // -- asking -------------------------------------------------------------------------------------
 
-async function welcome() {
+function welcome() {
   const box = el("div", { className: "welcome" });
   if (!state.documents.length) {
     box.append(
@@ -126,9 +147,9 @@ function suggestions() {
 }
 
 async function ask(question) {
-  if (state.busy || !question.trim()) return;
-  state.busy = true;
-  $("composer").querySelector("button").disabled = true;
+  if (state.running || !question.trim()) return;
+  const running = (state.running = new AbortController());
+  $("send").textContent = "Stop";
   if (!state.sessionId) $("conversation").replaceChildren();
   $("new-conversation").hidden = false;
 
@@ -146,7 +167,7 @@ async function ask(question) {
     return passage && (() => openPassage(passage, marker));
   };
   try {
-    for await (const event of post("/api/ask", { question, session_id: state.sessionId })) {
+    for await (const event of post("/api/ask", { question, session_id: state.sessionId }, running.signal)) {
       if (event.kind === "plan") {
         status.textContent = `Looking for ${event.searches.map((s) => s.query).join("; ")}`;
       } else if (event.kind === "evidence") {
@@ -158,8 +179,9 @@ async function ask(question) {
         status.hidden = true;
         renderAnswer(answer, text, cite);
       } else if (event.kind === "answer") {
-        state.sessionId = event.session_id;
+        remember(event.session_id);
         status.hidden = true;
+        $("announce").textContent = `Answer ready, ${plural(event.citations.length, "source")}`;
         renderAnswer(answer, event.text, cite);
         finish(turn, event, evidence);
       } else if (event.kind === "error") {
@@ -167,17 +189,38 @@ async function ask(question) {
       }
     }
   } catch (e) {
+    if (!turn.isConnected) return; // a new conversation was started meanwhile
+    const again = el("button", { onclick: () => { turn.remove(); ask(question); } }, "Ask again");
     status.hidden = false;
-    status.classList.add("failed");
-    status.textContent = e.message;
+    status.classList.toggle("failed", !running.signal.aborted);
+    status.replaceChildren(running.signal.aborted ? "Stopped. " : `${e.message}. `, again);
   } finally {
-    state.busy = false;
-    $("composer").querySelector("button").disabled = false;
+    if (state.running === running) {
+      state.running = null;
+      $("send").textContent = "Ask";
+    }
   }
 }
 
+/** Show a conversation that is stored in the database. */
+async function resume(sessionId) {
+  const turns = await get(`/api/conversations/${encodeURIComponent(sessionId)}`);
+  $("conversation").replaceChildren(...turns.map((t) => {
+    const answer = el("div", { className: "answer" });
+    const cited = new Map(t.citations.map((c) => [c.marker, c]));
+    renderAnswer(answer, t.text, (n) => cited.has(n) && (() => openPassage(cited.get(n), n)));
+    const turn = el("article", { className: "turn" }, el("h2", {}, t.question), answer);
+    finish(turn, t, null);
+    return turn;
+  }));
+  remember(sessionId);
+}
+
 function finish(turn, answer, evidence) {
-  if (answer.unverified.length) {
+  if (answer.uncited?.length) {
+    turn.append(el("p", { className: "unverified" }, `Stated without a source: “${answer.uncited.join("” “")}”`));
+  }
+  if (answer.unverified?.length) {
     turn.append(el("p", { className: "unverified" },
       `Not printed in the cited passages: ${answer.unverified.join(", ")}. The model may have calculated ` +
       `${answer.unverified.length > 1 ? "them" : "it"}, so check before use.`));
@@ -186,7 +229,7 @@ function finish(turn, answer, evidence) {
     turn.append(el("ul", { className: "sources" }, ...answer.citations.map((c) =>
       el("li", {}, el("button", { onclick: () => openPassage(c, c.marker) },
         el("span", { className: "cite", dataset: { marker: c.marker } }, String(c.marker)),
-        el("div", {}, el("span", { className: "where" }, `${c.doc_title}, page ${c.page}`),
+        el("div", {}, el("span", { className: "where" }, `${c.doc_title}, ${reader.pageName(c.doc_id, c.page)}`),
           el("div", { className: "path" }, c.heading.split(" > ").slice(-2).join(" › "))))))));
     openPassage(answer.citations[0], answer.citations[0].marker, false);
   }
@@ -217,10 +260,10 @@ function queryView(q) {
     pre, binds ? el("p", { className: "binds" }, binds) : "");
 }
 
-async function* post(path, body) {
+async function* post(path, body, signal) {
   const response = await fetch(path, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }).catch(() => { throw new Error("The server cannot be reached. Is oracle-pageindex serve still running?"); });
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+  }).catch(() => { throw new Error("The server cannot be reached. Check that oracle-pageindex serve is still running"); });
   if (!response.ok) throw new Error(`The server answered ${response.status}`);
   const lines = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -236,29 +279,47 @@ async function* post(path, body) {
 
 function openPassage(passage, marker = null, reveal = true) {
   reader.open(passage.doc_id, passage.page, { boxes: passage.boxes, marker, section: passage.section_id });
-  if (reveal) document.body.classList.add("reading");
+  if (reveal && overlay.matches && !document.body.classList.contains("reading")) {
+    if (reader.zoom === 1 && innerWidth <= 720) reader.setZoom(2); // a whole page is too small to read on a phone
+    beforeReading = document.activeElement;
+    document.body.classList.add("reading");
+    $("close-reader").focus();
+  }
+}
+
+let beforeReading = null;
+
+function closeReader() {
+  document.body.classList.remove("reading");
+  beforeReading?.focus();
+  beforeReading = null;
 }
 
 // -- entities -----------------------------------------------------------------------------------
 
 let entitySearch = 0;
 
-async function listEntities() {
+const listEntities = attempt(async () => {
   const turn = ++entitySearch;
   const type = $("entity-type").value;
   const found = await get(`/api/entities?q=${encodeURIComponent($("entity-search").value)}${type && `&type=${type}`}`);
   if (turn !== entitySearch) return; // a newer keystroke is on its way
   $("entity").hidden = true;
   $("entity-list").hidden = false;
+  const total = found[0]?.total ?? 0;
   $("entity-list").replaceChildren(
+    found.length
+      ? el("div", { className: "entity-row head" }, el("span", {}, found.length < total ? `${found.length} of ${total}, best connected first` : plural(total, "name")),
+        el("span", {}, "Type"), el("span", { className: "count" }, "Relations"), el("span", { className: "count" }, "Mentions"))
+      : el("p", { className: "status" }, "Nothing matches"),
     ...found.map((e) => el("button", { className: "entity-row", onclick: () => showEntity(e.entity_id) },
       el("span", {}, e.name), el("span", { className: "kind" }, e.type.toLowerCase()),
-      el("span", { className: "count", title: plural(e.mentions, "mention") }, e.mentions.toLocaleString("en")))),
-    found.length ? "" : el("p", { className: "status" }, "Nothing matches"),
+      el("span", { className: "count" }, e.relations.toLocaleString("en")),
+      el("span", { className: "count" }, e.mentions.toLocaleString("en")))),
   );
-}
+});
 
-async function showEntity(id) {
+const showEntity = attempt(async (id) => {
   selectTab("entities");
   const e = await get(`/api/entities/${id}`);
   const byDoc = Map.groupBy(e.pages, (p) => p.doc_id);
@@ -299,11 +360,9 @@ async function showEntity(id) {
   $("entity-list").hidden = true;
   $("entity").hidden = false;
   $("entities").scrollTop = 0;
-}
+});
 
-async function openEvidence(passageId) {
-  openPassage(await get(`/api/passages/${passageId}`));
-}
+const openEvidence = attempt(async (passageId) => openPassage(await get(`/api/passages/${passageId}`)));
 
 // -- wiring -------------------------------------------------------------------------------------
 
@@ -327,13 +386,12 @@ document.querySelector(".tabs").onkeydown = (e) => {
 $("entity-search").oninput = listEntities;
 $("entity-type").onchange = listEntities;
 $("new-conversation").onclick = () => {
-  if (state.busy) return;
-  state.sessionId = null;
-  $("new-conversation").hidden = true;
+  state.running?.abort();
   welcome();
+  remember(null);
   $("question").focus();
 };
-$("close-reader").onclick = () => document.body.classList.remove("reading");
+$("close-reader").onclick = closeReader;
 
 const question = $("question");
 const grow = () => { question.style.height = "auto"; question.style.height = `${question.scrollHeight}px`; };
@@ -341,18 +399,19 @@ question.oninput = grow;
 question.onkeydown = (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    $("composer").requestSubmit();
+    if (!state.running) $("composer").requestSubmit();
   }
 };
 $("composer").onsubmit = (e) => {
   e.preventDefault();
-  if (state.busy) return;
+  if (state.running) return state.running.abort();
   const text = question.value;
   question.value = "";
   grow();
   ask(text);
 };
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.body.classList.contains("reading")) closeReader();
   if (e.key === "/" && !e.target.closest("input, textarea")) {
     e.preventDefault();
     selectTab("ask");
@@ -362,6 +421,10 @@ document.addEventListener("keydown", (e) => {
 
 try {
   await loadLibrary();
+  welcome();
+  reader.setZoom(1);
+  const earlier = new URLSearchParams(location.search).get("conversation");
+  if (earlier) await attempt(resume)(earlier);
   if (!reader.openFromAddress() && state.documents.length) reader.open(state.documents[0].doc_id, 1);
 } catch (e) {
   $("conversation").replaceChildren(el("div", { className: "welcome" },

@@ -8,7 +8,14 @@ export const reader = {
   documents: [],
   doc: null,
   page: 1,
+  zoom: 1,
   onchange: () => {},
+
+  /** "page 43 (printed 40)": the page of the file, and the number on the paper where the two differ. */
+  pageName(docId, page) {
+    const printed = this.documents.find((d) => d.doc_id === docId)?.page_labels[page - 1];
+    return `page ${page}` + (printed && printed !== String(page) ? ` (printed ${printed})` : "");
+  },
 
   open(docId, page, { boxes = [], marker = null, section = null } = {}) {
     this.doc = this.documents.find((d) => d.doc_id === docId);
@@ -16,7 +23,8 @@ export const reader = {
     this.page = Math.min(Math.max(1, page), this.doc.page_count);
 
     // Images are cached; ids start over after a reset, the time of indexing does not.
-    const src = `/api/documents/${docId}/pages/${this.page}.png?width=1400&indexed=${encodeURIComponent(this.doc.created_at)}`;
+    const src = `/api/documents/${docId}/pages/${this.page}.png?width=${this.zoom > 1 ? 2400 : 1400}&indexed=${encodeURIComponent(this.doc.created_at)}`;
+    this.shown = [boxes, marker];
     const show = () => mark(boxes, marker);
     $("marks").replaceChildren();
     if (image.getAttribute("src") === src && image.complete) show();
@@ -29,12 +37,20 @@ export const reader = {
 
     $("reader-title").textContent = this.doc.title;
     $("page").value = this.page;
-    $("page-count").textContent = `of ${this.doc.page_count}`;
+    const printed = this.doc.page_labels[this.page - 1];
+    $("page-count").textContent = `of ${this.doc.page_count}` + (printed && printed !== String(this.page) ? `, printed ${printed}` : "");
     $("previous").disabled = this.page === 1;
     $("next").disabled = this.page === this.doc.page_count;
     history.replaceState(null, "", `#${docId}/${this.page}`);
     for (const c of document.querySelectorAll(".cite")) c.classList.toggle("on", marker !== null && c.dataset.marker === String(marker));
     this.onchange(docId, this.page, section);
+  },
+
+  setZoom(zoom) {
+    this.zoom = Math.min(3, Math.max(1, zoom));
+    $("sheet").style.setProperty("--zoom", this.zoom);
+    $("zoom-out").disabled = this.zoom === 1;
+    $("zoom-in").disabled = this.zoom === 3;
   },
 
   turn(by) {
@@ -65,8 +81,11 @@ function mark(boxes, marker) {
   if (marks.length) {
     const scroll = $("sheet-scroll");
     const top = boxes[0][1] * image.clientHeight;
-    if (top < scroll.scrollTop || top > scroll.scrollTop + scroll.clientHeight * 0.7) {
-      scroll.scrollTo({ top: Math.max(0, top - scroll.clientHeight * 0.25), behavior: "smooth" });
+    const away = top < scroll.scrollTop || top > scroll.scrollTop + scroll.clientHeight * 0.7;
+    if (away || reader.zoom > 1) {
+      scroll.scrollTo({
+        top: Math.max(0, top - scroll.clientHeight * 0.25), left: Math.max(0, boxes[0][0] * image.clientWidth - 16), behavior: "smooth",
+      });
     }
   }
 }
@@ -75,6 +94,13 @@ const pct = (v) => `${v * 100}%`;
 
 $("previous").onclick = () => reader.turn(-1);
 $("next").onclick = () => reader.turn(1);
+for (const [id, by] of [["zoom-out", -0.5], ["zoom-in", 0.5]]) {
+  $(id).onclick = () => {
+    reader.setZoom(reader.zoom + by);
+    const [boxes, marker] = reader.shown;
+    if (reader.doc) reader.open(reader.doc.doc_id, reader.page, { boxes, marker });
+  };
+}
 $("page").onchange = (e) => reader.doc && reader.open(reader.doc.doc_id, Number.parseInt(e.target.value, 10) || reader.page);
 $("page").onfocus = (e) => e.target.select();
 $("sheet-scroll").onkeydown = (e) => {
