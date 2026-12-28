@@ -10,9 +10,9 @@ are downloaded by the script and checked against fixed hashes, not copied into t
 | | figures found | complete, correct answers |
 |---|---:|---:|
 | Plain RAG | 87% | 71% |
-| **OraclePageIndex** | **92%** | **81%** |
+| **OraclePageIndex** | **92%** | **87%** |
 
-The gain in answers is at the edge of what 63 questions can show, the gain in figures found is within noise.
+A first run gave 71% and 81% for the answers. The gain in figures found is within noise.
 
 ## Figures found
 
@@ -23,13 +23,13 @@ other 17 questions have no such figures and are left out.
 | system | two years compared | no filing named | one fact | several facts | all | against `fixed` | better / worse | SQL ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `random` | 10% | 7% | 8% | 7% | 8% | | | |
-| `fixed` | 94% | 80% | 100% | 78% | 87% | | | 21 |
-| `vector` | 100% | 90% | 100% | 76% | 90% | +3 (-4 to +10) | 4 / 3 | 24 |
-| `plan+vector` | 94% | 100% | 92% | 90% | 93% | +6 (-3 to +15) | 7 / 2 | 20 |
-| `plan+text` | 89% | 85% | 100% | 90% | 91% | +4 (-5 to +13) | 7 / 4 | 30 |
-| `plan+graph` | 56% | 50% | 33% | 63% | 51% | -36 (-51 to -22) | 3 / 22 | 24 |
-| `plan+text+vector` | 94% | 90% | 92% | 97% | 93% | +6 (-3 to +16) | 6 / 2 | 49 |
-| **`full`** | 94% | 80% | 92% | 100% | 92% | +5 (-5 to +16) | 7 / 3 | 65 |
+| `fixed` | 94% | 80% | 100% | 78% | 87% | | | 27 |
+| `vector` | 100% | 90% | 100% | 76% | 90% | +3 (-4 to +10) | 4 / 3 | 31 |
+| `plan+vector` | 94% | 100% | 92% | 90% | 93% | +6 (-3 to +15) | 7 / 2 | 28 |
+| `plan+text` | 89% | 85% | 100% | 90% | 91% | +4 (-5 to +13) | 7 / 4 | 36 |
+| `plan+graph` | 56% | 50% | 33% | 63% | 51% | -36 (-51 to -22) | 3 / 22 | 44 |
+| `plan+text+vector` | 94% | 90% | 92% | 97% | 93% | +6 (-3 to +16) | 6 / 2 | 63 |
+| **`full`** | 94% | 80% | 92% | 100% | 92% | +5 (-5 to +16) | 7 / 3 | 95 |
 
 `random` is the average of 50 draws of 12 passages from the right filings: what chance alone would score.
 Brackets are 95% bootstrap intervals of the paired difference, over questions.
@@ -42,11 +42,17 @@ plan are given only the question.
 | system | two years compared | no filing named | one fact | several facts | all | against `fixed` | better / worse | seconds |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `fixed` | 69% | 73% | 94% | 50% | 71% | | | 10 |
-| `vector` | 75% | 93% | 88% | 50% | 76% | +5 (-5 to +14) | 7 / 4 | 9 |
-| **`full`** | 75% | 73% | 88% | 88% | 81% | +10 (+0 to +21) | 9 / 3 | 15 |
+| `vector` | 75% | 93% | 88% | 56% | 78% | +6 (-3 to +16) | 7 / 3 | 10 |
+| **`full`** | 88% | 87% | 88% | 88% | 87% | +16 (+5 to +27) | 12 / 2 | 16 |
 
-The 189 answers were shuffled and stripped of the system's name, then graded by two separate instances of Claude Opus
-that did not see each other's work. They agreed on 366 of 369 key points and on the verdict of every answer. Where they
+This is the second complete run. The first one gave `fixed` 71%, `vector` 76% and `full` 81%, or +10 (+0 to +21) for
+`full`. In between, a bug in the linking of names was fixed. It changed no score under "Figures found", but `full` read
+partly different passages for 23 of the 63 questions. The rest is the model: at temperature 0, but under a varying load
+on the GPU, even `fixed` and `vector`, which read exactly the same passages, worded about 40% of their answers
+differently. The intervals above cover the choice of questions, not this.
+
+The 189 answers were shuffled and stripped of the system's name, then graded by two separate runs of Claude Opus
+that did not see each other's work. They agreed on 367 of 369 key points and on the verdict of every answer. Where they
 differed, the stricter reading counts. Both are the same model, so they can share a blind spot.
 
 ## The systems
@@ -62,9 +68,9 @@ All use the same models, the same 12 passages of about the same size and the sam
 
 ## Relations in the graph
 
-100 of the 1,007 relations were drawn at random and graded by Claude Opus against the passage each was read from:
-**79 right, 15 loose, 6 wrong**. "Loose" means the passage connects the two, but the relation is a stretch; most are
-countries where NVIDIA is taxed, recorded as places where it operates. Every claim and verdict is in
+100 of the 1,025 relations were drawn at random and graded by Claude Opus against the passage each was read from:
+**77 right, 19 loose, 4 wrong**. "Loose" means the passage connects the two, but the relation is a stretch. The largest
+group is countries where NVIDIA is taxed, recorded as places where it operates. Every claim and verdict is in
 [results/relations.jsonl](results/relations.jsonl). This is precision only. Recall is visibly uneven: all five reports
 name competitors, the graph has them from three.
 
@@ -94,6 +100,5 @@ uv run python bench/nvidia_10k.py sheet        # answers in random order, withou
 uv run python bench/nvidia_10k.py report       # after grading
 ```
 
-The model runs at temperature 0, but a GPU under a different load can still produce slightly different text.
 [results/](results) holds every answer, every verdict and the score of every question, with a hash of the code that
 produced them.

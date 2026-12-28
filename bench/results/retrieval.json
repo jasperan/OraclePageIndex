@@ -2,16 +2,16 @@
  "run": {
   "model": "gemma4:12b",
   "embed_model": "embeddinggemma",
-  "code": "c316c7a4aeb9"
+  "code": "38359c3d7538"
  },
  "sql_ms": {
-  "fixed": 21,
-  "vector": 24,
-  "plan+vector": 20,
-  "plan+text": 30,
-  "plan+graph": 24,
-  "plan+text+vector": 49,
-  "full": 65
+  "fixed": 27,
+  "vector": 31,
+  "plan+vector": 28,
+  "plan+text": 36,
+  "plan+graph": 44,
+  "plan+text+vector": 63,
+  "full": 95
  },
  "figures_found": {
   "fixed": {
