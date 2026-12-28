@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS opi_documents (
     doc_version    NUMBER,
     previous_id    NUMBER REFERENCES opi_documents ON DELETE SET NULL,
     page_count     NUMBER         NOT NULL,
+    page_labels    JSON           NOT NULL,       -- the number printed on each page, "" where there is none
+    unread_pages   JSON           NOT NULL,       -- pages without a text layer
     outline_source VARCHAR2(20)   NOT NULL,       -- bookmarks | typography | pages
     embed_model    VARCHAR2(200)  NOT NULL,       -- vectors of different models cannot be compared
     sha256         VARCHAR2(64)   NOT NULL UNIQUE,
@@ -64,9 +66,10 @@ CREATE TABLE IF NOT EXISTS opi_turns (
 -- parent_of, contains, has_passage and supersedes need no tables: they are the foreign keys above.
 
 CREATE TABLE IF NOT EXISTS opi_aliases (
-    alias_key VARCHAR2(500) PRIMARY KEY,          -- normalised spelling
+    alias_key VARCHAR2(500) NOT NULL,             -- normalised; writers lock the table to keep one key with one entity
     alias     VARCHAR2(500) NOT NULL,
-    entity_id NUMBER        NOT NULL REFERENCES opi_entities ON DELETE CASCADE
+    entity_id NUMBER        NOT NULL REFERENCES opi_entities ON DELETE CASCADE,
+    PRIMARY KEY (alias_key, alias)
 );
 
 CREATE TABLE IF NOT EXISTS opi_mentions (
@@ -94,6 +97,7 @@ CREATE TABLE IF NOT EXISTS opi_citations (
 
 -- Indexes: every foreign key that a traversal follows ----------------------------------------
 
+CREATE INDEX IF NOT EXISTS opi_documents_previous ON opi_documents (previous_id);
 CREATE INDEX IF NOT EXISTS opi_sections_doc      ON opi_sections (doc_id, ordinal);
 CREATE INDEX IF NOT EXISTS opi_sections_parent   ON opi_sections (parent_id);
 CREATE INDEX IF NOT EXISTS opi_passages_section  ON opi_passages (section_id);
@@ -128,7 +132,7 @@ CREATE OR REPLACE PROPERTY GRAPH document_graph
         opi_sections KEY (section_id) LABEL section
             PROPERTIES (section_id, doc_id, title, depth, ordinal, start_page, end_page),
         opi_passages KEY (passage_id) LABEL passage
-            PROPERTIES (passage_id, doc_id, page, ordinal, heading, text, embedding),
+            PROPERTIES (passage_id, doc_id, page, ordinal, heading, text, boxes, embedding),
         opi_entities KEY (entity_id) LABEL entity
             PROPERTIES (entity_id, name, type, embedding),
         opi_turns KEY (turn_id) LABEL turn

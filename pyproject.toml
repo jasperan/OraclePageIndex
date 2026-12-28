@@ -46,7 +46,7 @@ oracle_pageindex = ["schema.sql", "web/*", "web/**/*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers"
-markers = ["integration: needs a live Oracle database (set ORACLE_DSN); drops and recreates the schema"]
+markers = ["integration: needs a live Oracle database (set ORACLE_TEST_DSN); drops and recreates the schema"]
 
 [tool.ruff]
 line-length = 120

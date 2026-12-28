@@ -5,15 +5,16 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import re
 import sys
 from functools import partial
 from pathlib import Path
 
 import oracledb
+import pymupdf
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.syntax import Syntax
 from rich.table import Table
@@ -22,7 +23,7 @@ from rich.tree import Tree
 
 from . import __version__
 from .answer import Answerer
-from .config import Settings
+from .config import Settings, SettingsError
 from .db import Database
 from .extract import ENTITY_TYPES
 from .index import EmbedModelMismatch, index_pdf
@@ -127,8 +128,8 @@ def cmd_index(args, settings: Settings) -> int:
                     settings.workers,
                     partial(_show_progress, bar, task),
                 )
-        except (DuplicateDocument, ValueError) as e:
-            err.print(f"[yellow]Skipped[/] {path.name}: {e}")
+        except (DuplicateDocument, ValueError, pymupdf.FileDataError) as e:
+            err.print(f"[yellow]Skipped[/] {escape(f'{path.name}: {e}')}")
             failed += 1
             continue
         out.print(f"[bold]{stats['title']}[/]  [dim]document {stats['doc_id']}, {stats['seconds']:.0f} s[/]")
@@ -140,6 +141,9 @@ def cmd_index(args, settings: Settings) -> int:
             out.print(
                 f"  [yellow]{stats['skipped_excerpts']} excerpts gave no usable reply and carry no new entities[/]"
             )
+        if stats["unread_pages"]:
+            pages = ", ".join(map(str, stats["unread_pages"][:12])) + (" …" if len(stats["unread_pages"]) > 12 else "")
+            out.print(f"  [yellow]No text layer on pages {pages}. Run ocrmypdf on the file to have them read.[/]")
     return 1 if failed else 0
 
 
@@ -148,7 +152,8 @@ def _show_progress(bar: Progress, task, stage: str, done: int, total: int) -> No
 
 
 def cmd_ask(args, settings: Settings) -> int:
-    answerer = Answerer(Store(_connect(settings)), _llm(settings))
+    store = Store(_connect(settings))
+    answerer = Answerer(store, _llm(settings))
     evidence: dict = {}
     for event in answerer.ask(args.question, args.session, args.passages):
         if event.kind == "plan":
@@ -164,14 +169,19 @@ def cmd_ask(args, settings: Settings) -> int:
     out.print(Markdown(answer["text"]))
     if answer["citations"]:
         out.print()
+        labels = {d["doc_id"]: d["page_labels"] for d in store.documents()}
     for c in answer["citations"]:
         path = c["heading"].split(" > ", 1)[-1]
+        printed = labels[c["doc_id"]][c["page"] - 1]
+        page = f"page {c['page']}" + (f" (printed {printed})" if printed not in ("", str(c["page"])) else "")
         out.print(
-            Text.assemble((f"  [{c['marker']}] ", "bold"), f"{c['doc_title']}, page {c['page']}", (f"  {path}", "dim")),
+            Text.assemble((f"  [{c['marker']}] ", "bold"), f"{c['doc_title']}, {page}", (f"  {path}", "dim")),
             soft_wrap=True,
         )
     if answer["unverified"]:
         out.print(f"\n[yellow]Not printed in the cited passages, so check them:[/] {', '.join(answer['unverified'])}")
+    if answer["uncited"]:
+        out.print("\n[yellow]Stated without a source:[/] " + escape("; ".join(answer["uncited"])))
     if answer["session_id"]:
         out.print(f"\n[dim]Follow up with: --session {answer['session_id']}[/]", soft_wrap=True)
     return 0
@@ -237,7 +247,8 @@ def cmd_serve(args, settings: Settings) -> int:
 
     _connect(settings).close()  # fail here, with advice, rather than inside the server
     err.print(f"Open [bold]http://{args.host}:{args.port}[/]")
-    uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
+    app = create_app(settings, allowed_hosts=("localhost", "127.0.0.1", *args.allow_host))
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 
@@ -247,7 +258,8 @@ def cmd_serve(args, settings: Settings) -> int:
 def _connect(settings: Settings, need_schema: bool = True) -> Database:
     try:
         db = Database(settings.oracle_user, settings.oracle_password, settings.oracle_dsn)
-        if need_schema and not db.has_schema():
+        ready = db.has_schema()  # the pool connects on first use, so this is also the test of the connection
+        if need_schema and not ready:
             raise CommandError("The database has no schema yet. Run: oracle-pageindex init")
         return db
     except oracledb.Error as e:
@@ -323,6 +335,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("serve", cmd_serve, "open the reading room in a browser")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also answer to this host name, for use behind a proxy (there is no login; the proxy has to ask for one)",
+    )
     return parser
 
 
@@ -334,13 +353,16 @@ def main(argv: list[str] | None = None) -> int:
         handlers=[RichHandler(console=err, show_path=False, show_time=False)],
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    settings = Settings.from_env()
-    settings.model = args.model or settings.model
-    settings.oracle_dsn = args.dsn or settings.oracle_dsn
     try:
+        settings = Settings.from_env()
+        settings.model = args.model or settings.model
+        settings.oracle_dsn = args.dsn or settings.oracle_dsn
         return args.handler(args, settings)
-    except (CommandError, EmbedModelMismatch, LLMError) as e:
-        err.print(re.sub(r"\[", r"\\[", str(e)), style="red")
+    except (CommandError, EmbedModelMismatch, LLMError, SettingsError) as e:
+        err.print(escape(str(e)), style="red")
+        return 1
+    except oracledb.Error as e:
+        err.print(escape(f"Oracle: {_first_line(e)}"), style="red")
         return 1
     except KeyboardInterrupt:
         err.print("Stopped. Finished model calls are cached, so running it again picks up from here.")

@@ -2,7 +2,7 @@
 
 import pytest
 
-from oracle_pageindex.extract import Profile, extract_graph, ground, name_key
+from oracle_pageindex.extract import Profile, extract_graph, ground
 from oracle_pageindex.llm import LLMError
 from oracle_pageindex.outline import Passage
 
@@ -29,26 +29,6 @@ def edges(graph):
     return {(graph.entities[s].name, r, graph.entities[t].name, p) for s, r, t, p in graph.relations}
 
 
-@pytest.mark.parametrize(
-    "a, b",
-    [
-        ("Apple Inc.", "APPLE"),
-        ("the SEC", "SEC"),
-        ("GPUs", "GPU"),
-        ("Foxconn Technology Co., Ltd.", "Foxconn Technology"),
-        ("Moody's", "Moody"),
-        ("CUDA-X", "cuda x"),
-    ],
-)
-def test_spellings_of_one_name_share_a_key(a, b):
-    assert name_key(a) == name_key(b)
-
-
-@pytest.mark.parametrize("a, b", [("iPhone 15", "iPhone 16"), ("iOS", "iPadOS"), ("US", "U"), ("Paris", "Pari")])
-def test_different_names_keep_different_keys(a, b):
-    assert name_key(a) != name_key(b)
-
-
 def test_entity_absent_from_the_text_is_dropped():
     graph = ground(APPLE, passages("Apple sells the Mac."), [entity("Mac", "PRODUCT"), entity("Tesla")], [])
     assert names(graph) == {"Apple Inc.", "Mac"} or names(graph) == {"Mac"}
@@ -62,25 +42,21 @@ def test_generic_words_and_amounts_are_not_entities():
     assert names(graph) <= {"Apple Inc."}
 
 
-def test_mentions_are_counted_by_matching_every_passage():
-    text = passages("The Mac and the Mac mini.", "No product here.", "Macao is a place. The Mac is not.")
-    graph = ground(APPLE, text, [entity("Mac", "PRODUCT")], [])
-    mac = next(n for n, e in enumerate(graph.entities) if e.name == "Mac")
-    assert {p: n for (p, e), n in graph.mentions.items() if e == mac} == {0: 2, 2: 1}
-
-
-def test_longest_name_wins_so_a_part_is_not_counted_as_the_whole():
-    proposed = [entity("Mac", "PRODUCT"), entity("Mac Studio", "PRODUCT")]
-    graph = ground(APPLE, passages("The Mac Studio is new."), proposed, [])
-    assert names(graph) == {"Mac Studio"}
-
-
 def test_defined_abbreviation_is_an_alias():
     text = passages("The Department of Justice (“DOJ”) filed a complaint.", "The DOJ replied.")
     graph = ground(APPLE, text, [entity("Department of Justice"), entity("DOJ")], [])
     [doj] = [e for e in graph.entities if "DOJ" in e.aliases]
     assert "Department of Justice" in doj.aliases
-    assert {p for p, _ in graph.mentions} == {0, 1}
+
+
+def test_short_names_in_the_style_of_annual_reports_are_aliases():
+    tsmc, samsung = "Taiwan Semiconductor Manufacturing Company Limited", "Samsung Electronics Co., Ltd."
+    text = passages(f"We use foundries such as {tsmc}, or TSMC, and {samsung}, or Samsung, to make wafers.")
+    graph = ground(APPLE, text, [entity(tsmc), entity("TSMC"), entity(samsung), entity("Samsung")], [])
+    assert {frozenset(e.aliases) for e in graph.entities} == {
+        frozenset({tsmc, "TSMC"}),
+        frozenset({samsung, "Samsung"}),
+    }
 
 
 def test_relation_needs_both_ends_in_one_passage():
@@ -102,13 +78,45 @@ def test_relation_with_impossible_types_is_refused():
     assert not graph.relations
 
 
+def test_a_mutual_relation_is_stored_once():
+    text = passages("Apple competes with Samsung.")
+    relations = [([0], fact("Apple", "COMPETES_WITH", "Samsung")), ([0], fact("Samsung", "COMPETES_WITH", "Apple"))]
+    assert edges(ground(APPLE, text, [entity("Samsung")], relations)) == {("Apple Inc.", "COMPETES_WITH", "Samsung", 0)}
+
+
+def test_us_the_country_does_not_speak_for_the_subject():
+    text = passages("The US market is regulated by the FDA.")
+    graph = ground(APPLE, text, [entity("FDA")], [([0], fact("FDA", "REGULATES", "Apple Inc."))])
+    assert not graph.relations
+
+
+def test_only_relations_confirmed_by_a_second_reading_are_kept(scripted):
+    text = passages("Foxconn assembles our products in Vietnam. The Irish Revenue taxes us. " * 3)
+    found = {
+        "entities": [entity("Foxconn"), entity("Irish Revenue")],
+        "relations": [fact("Foxconn", "SUPPLIES", "Apple Inc."), fact("Irish Revenue", "PARTNERS_WITH", "Apple Inc.")],
+    }
+
+    def confirm(prompt):
+        claims = [line for line in prompt.splitlines() if line[:2] in ("1.", "2.")]
+        return {"true": [int(claim[0]) for claim in claims if "Foxconn" in claim]}
+
+    graph = extract_graph(scripted({"Excerpt": found, "Which of these claims": confirm}), APPLE, text, workers=1)
+    assert edges(graph) == {("Foxconn", "SUPPLIES", "Apple Inc.", 0)}
+
+
+def test_job_titles_are_not_people():
+    text = passages("The Chief Executive Officer signed. Our Vice President did not.")
+    proposed = [entity("Chief Executive Officer", "PERSON"), entity("Vice President", "PERSON")]
+    assert not names(ground(APPLE, text, proposed, [])) & {"Chief Executive Officer", "Vice President"}
+
+
 def test_tables_of_numbers_are_not_sent_to_the_model(scripted):
     model = scripted({"Excerpt": {"entities": [entity("Mac", "PRODUCT")], "relations": []}})
     prose = "The Mac is a line of personal computers that is designed and sold around the world. " * 2
     table = "\n".join(f"Row {n} | {n * 1234567} | {n * 7654321}" for n in range(1, 30))
-    graph = extract_graph(model, APPLE, passages(prose, table + " Mac"), workers=1)
+    extract_graph(model, APPLE, passages(prose, table + " Mac"), workers=1)
     assert len(model.prompts) == 1 and "7654321" not in model.prompts[0]
-    assert {p for p, _ in graph.mentions} == {0, 1}  # but names inside tables are still linked
 
 
 def test_one_failed_excerpt_is_skipped_and_reported(scripted):

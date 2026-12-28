@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import array
 import json
+import re
 from dataclasses import dataclass
 
 import oracledb
 
 from .db import Database
-from .extract import Graph, Profile, name_key
+from .extract import Graph, Profile
+from .names import NameIndex, name_key
 from .outline import Outline
 
 
@@ -36,7 +38,7 @@ class Store:
     def documents(self) -> list[dict]:
         return self.db.query("""
             SELECT d.doc_id, d.name, d.title, d.subject, d.description, d.questions, d.doc_group, d.doc_version,
-                   d.page_count, d.outline_source, d.embed_model, d.created_at,
+                   d.page_count, d.page_labels, d.unread_pages, d.outline_source, d.embed_model, d.created_at,
                    (SELECT COUNT(*) FROM opi_sections s WHERE s.doc_id = d.doc_id) AS sections,
                    (SELECT COUNT(*) FROM opi_passages p WHERE p.doc_id = d.doc_id) AS passages
             FROM opi_documents d
@@ -72,16 +74,8 @@ class Store:
         with self.db.transaction() as cur:
             doc_id = self._insert_document(cur, file, profile, outline, questions)
             passage_ids = self._insert_outline(cur, doc_id, outline, headings, vectors)
-            entity_ids = self._upsert_entities(cur, graph)
-            mentions = {}
-            for (passage, entity), hits in graph.mentions.items():
-                key = passage_ids[passage], entity_ids[entity]
-                mentions[key] = mentions.get(key, 0) + hits
-            _insert_many(
-                cur,
-                "INSERT INTO opi_mentions (passage_id, entity_id, hits) VALUES (:1, :2, :3)",
-                [(*key, hits) for key, hits in mentions.items()],
-            )
+            entity_ids, new_names = self._upsert_entities(cur, graph)
+            self._link_mentions(cur, doc_id, new_names)
             relations = {
                 (entity_ids[s], entity_ids[t], r, passage_ids[p])
                 for s, r, t, p in graph.relations
@@ -114,8 +108,8 @@ class Store:
             cur.execute(
                 """
                 INSERT INTO opi_documents (name, title, subject, description, questions, doc_group, doc_version, previous_id,
-                                           page_count, outline_source, embed_model, sha256, pdf)
-                VALUES (:name, :title, :subject, :description, :questions, :grp, :ver, :previous, :pages, :source, :model, :sha, :pdf)
+                                           page_count, page_labels, unread_pages, outline_source, embed_model, sha256, pdf)
+                VALUES (:name, :title, :subject, :description, :questions, :grp, :ver, :previous, :pages, :labels, :unread, :source, :model, :sha, :pdf)
                 RETURNING doc_id INTO :out""",
                 name=file.name,
                 title=profile.title,
@@ -126,6 +120,8 @@ class Store:
                 ver=file.version,
                 previous=previous,
                 pages=outline.page_count,
+                labels=json.dumps(outline.labels),
+                unread=json.dumps(outline.unread),
                 source=outline.source,
                 model=file.embed_model,
                 sha=file.sha256,
@@ -178,14 +174,44 @@ class Store:
             rows,
         )
 
-    def _upsert_entities(self, cur, graph: Graph) -> list[int]:
-        """Reuse an entity when any of its spellings is known, whichever document introduced it.
+    def _link_mentions(self, cur, doc_id: int, new_names: set[str]) -> None:
+        """An entity is mentioned wherever one of its names is printed, whichever document introduced the name.
+
+        Otherwise an edition would seem silent about a name only because the model did not propose it there.
+        """
+        cur.execute("SELECT alias, entity_id FROM opi_aliases")
+        names = NameIndex(dict(cur.fetchall()))
+        fresh = NameIndex(dict.fromkeys(new_names, True))
+        cur.execute("SELECT passage_id, text FROM opi_passages WHERE doc_id = :id", id=doc_id)
+        passages = dict(cur.fetchall())
+        phrases = sorted(re.sub(r"[{}]", " ", name) for name in new_names)
+        for i in range(0, len(phrases), 50):  # Oracle Text finds the older passages worth another look
+            cur.execute(
+                "SELECT passage_id, text FROM opi_passages WHERE doc_id <> :id AND CONTAINS(text, :names) > 0",
+                id=doc_id,
+                names=" OR ".join(f"{{{phrase}}}" for phrase in phrases[i : i + 50]),
+            )
+            passages.update((p, text) for p, text in cur if fresh.count(text))
+        _insert_many(cur, "DELETE FROM opi_mentions WHERE passage_id = :1", [(p,) for p in passages])
+        _insert_many(
+            cur,
+            "INSERT INTO opi_mentions (passage_id, entity_id, hits) VALUES (:1, :2, :3)",
+            [(p, entity_id, hits) for p, text in passages.items() for entity_id, hits in names.count(text).items()],
+        )
+
+    def _upsert_entities(self, cur, graph: Graph) -> tuple[list[int], set[str]]:
+        """The id of each entity, and the spellings the library did not know.
+
+        An entity is reused when any of its spellings is known, whichever document introduced it.
 
         When this document defines "FASB" as a name that another one spelled out, two known entities
         turn out to be one, and they are merged.
         """
-        cur.execute("SELECT alias_key, entity_id FROM opi_aliases")
-        known = dict(cur.fetchall())
+        cur.execute("LOCK TABLE opi_aliases IN EXCLUSIVE MODE")  # two runs must not both create an entity
+        cur.execute("SELECT alias_key, alias, entity_id FROM opi_aliases")
+        rows = cur.fetchall()
+        spelled = {alias for _, alias, _ in rows}
+        known = {key: entity_id for key, _, entity_id in rows}
         keys = [sorted({name_key(a) for a in e.aliases | {e.name}} - {""}) for e in graph.entities]
         ids: list[int | None] = []
         for ks in keys:
@@ -205,16 +231,14 @@ class Store:
         for n, entity_id in zip(new, created):
             ids[n] = entity_id
 
-        aliases = {}
+        aliases = []
         for entity, entity_id in zip(graph.entities, ids):
-            for alias in sorted(entity.aliases | {entity.name}, key=len, reverse=True):
-                key = name_key(alias)
-                if key and key not in known:
-                    aliases.setdefault(key, (key, alias, entity_id))
-        _insert_many(
-            cur, "INSERT INTO opi_aliases (alias_key, alias, entity_id) VALUES (:1, :2, :3)", list(aliases.values())
-        )
-        return ids
+            for alias in sorted((entity.aliases | {entity.name}) - spelled):
+                if key := name_key(alias):
+                    aliases.append((key, alias, known.setdefault(key, entity_id)))
+                    spelled.add(alias)
+        _insert_many(cur, "INSERT INTO opi_aliases (alias_key, alias, entity_id) VALUES (:1, :2, :3)", aliases)
+        return ids, {alias for _, alias, _ in aliases}
 
     def delete_document(self, doc_id: int) -> bool:
         with self.db.transaction() as cur:
@@ -284,6 +308,34 @@ class Store:
         )
         return rows[::-1]
 
+    def conversation(self, session_id: str) -> list[dict]:
+        """Every turn of a conversation with the passages it cites."""
+        turns = self.db.query(
+            "SELECT turn_id, question, answer FROM opi_turns WHERE session_id = :s ORDER BY turn_id", s=session_id
+        )
+        cited = self.db.query(
+            """
+            SELECT turn_id, marker, passage_id, doc_id, section_id, doc_title, page, heading, boxes
+            FROM GRAPH_TABLE (document_graph
+                MATCH (t IS turn) -[c IS cites]-> (p IS passage) <-[IS has_passage]- (s IS section)
+                      <-[IS contains]- (d IS document)
+                WHERE t.session_id = :s
+                COLUMNS (t.turn_id, c.marker, p.passage_id, p.doc_id, s.section_id, d.title AS doc_title,
+                         p.page, p.heading, p.boxes))
+            ORDER BY turn_id, marker""",
+            s=session_id,
+        )
+        return [
+            {
+                "question": t["question"],
+                "text": t["answer"],
+                "citations": [
+                    {k: v for k, v in c.items() if k != "turn_id"} for c in cited if c["turn_id"] == t["turn_id"]
+                ],
+            }
+            for t in turns
+        ]
+
     def save_turn(self, session_id: str, question: str, answer: str, cited: dict[int, int]) -> None:
         with self.db.transaction() as cur:
             out = cur.var(int)
@@ -315,6 +367,14 @@ class Store:
                    (SELECT COUNT(*) FROM opi_mentions)  AS mentions,
                    (SELECT COUNT(*) FROM opi_relations) AS relations""")[0]
 
+    def document_counts(self, doc_id: int) -> dict:
+        return self.db.query(
+            """
+            SELECT COUNT(DISTINCT m.entity_id) AS entities, NVL(SUM(m.hits), 0) AS mentions
+            FROM opi_mentions m JOIN opi_passages p ON p.passage_id = m.passage_id WHERE p.doc_id = :id""",
+            id=doc_id,
+        )[0]
+
     def passage(self, passage_id: int) -> dict | None:
         rows = self.db.query(
             """
@@ -333,7 +393,8 @@ class Store:
         return self.db.query(
             """
             SELECT e.entity_id, e.name, e.type, COUNT(*) AS passages, SUM(m.hits) AS mentions,
-                   (SELECT COUNT(*) FROM opi_relations r WHERE e.entity_id IN (r.source_id, r.target_id)) AS relations
+                   (SELECT COUNT(*) FROM opi_relations r WHERE e.entity_id IN (r.source_id, r.target_id)) AS relations,
+                   COUNT(*) OVER () AS total
             FROM opi_entities e JOIN opi_mentions m ON m.entity_id = e.entity_id
             WHERE (:q IS NULL OR EXISTS (SELECT 1 FROM opi_aliases a WHERE a.entity_id = e.entity_id
                                         AND INSTR(LOWER(a.alias), LOWER(:q)) > 0))

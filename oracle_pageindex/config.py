@@ -8,6 +8,10 @@ from dataclasses import dataclass
 from dotenv import find_dotenv, load_dotenv
 
 
+class SettingsError(ValueError):
+    pass
+
+
 @dataclass(slots=True)
 class Settings:
     oracle_user: str = "pageindex"
@@ -27,5 +31,9 @@ class Settings:
         for name in cls.__slots__:
             key = name.upper() if name.startswith(("oracle_", "ollama_")) else f"PAGEINDEX_{name.upper()}"
             if value := os.environ.get(key):
-                setattr(settings, name, type(getattr(settings, name))(value))
+                kind = type(getattr(settings, name))
+                try:
+                    setattr(settings, name, kind(value))
+                except ValueError:
+                    raise SettingsError(f"{key} must be a whole number, not {value!r}") from None
         return settings

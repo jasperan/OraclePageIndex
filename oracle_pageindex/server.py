@@ -97,7 +97,8 @@ def create_app(
         if db:
             db.close()
 
-    app = FastAPI(title="OraclePageIndex", version=__version__, lifespan=lifespan)
+    # No /docs: that page loads its scripts from a CDN. The API is described at /openapi.json.
+    app = FastAPI(title="OraclePageIndex", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     @app.middleware("http")
@@ -137,6 +138,10 @@ def create_app(
     @app.get("/api/entities/{entity_id}")
     def entity(request: Request, entity_id: int) -> dict:
         return _found(request.app.state.store.entity(entity_id), "entity")
+
+    @app.get("/api/conversations/{session_id}")
+    def conversation(request: Request, session_id: str) -> list[dict]:
+        return _found(request.app.state.store.conversation(session_id), "conversation")
 
     @app.post("/api/ask")
     def ask(request: Request, body: Question) -> StreamingResponse:

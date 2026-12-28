@@ -16,8 +16,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from .db import Database, Trace
-from .extract import name_key
 from .llm import Ollama
+from .names import name_key
 
 # Channel weights. A mention says less about a passage than its words or its meaning do.
 CHANNELS = {"text": 1.0, "vector": 1.0, "graph": 0.5, "tree": 1.0}
@@ -25,6 +25,7 @@ CHANNELS = {"text": 1.0, "vector": 1.0, "graph": 0.5, "tree": 1.0}
 _RRF_K = 20
 _CANDIDATES = 40
 _HUB_SHARE = 0.1
+_MAX_LISTED = 40  # documents the planner sees
 _MAX_OUTLINE_LINES = 260
 
 _PLAN_SCHEMA = {
@@ -111,7 +112,7 @@ class Retriever:
         library = "\n".join(
             f"{d['doc_id']}. {d['title']}"
             + (f" (edition {d['doc_version']} of {d['doc_group']})" if d["doc_group"] else "")
-            for d in documents[:100]
+            for d in self._shortlist(question, documents)
         )
         turns = "".join(f"\nEarlier question: {t['question']}\nEarlier answer: {t['answer'][:600]}\n" for t in history)
         reply = self.llm.json(_PLAN_PROMPT.format(library=library, history=turns, question=question), _PLAN_SCHEMA, 700)
@@ -126,6 +127,24 @@ class Retriever:
             for s in reply["searches"]
         ]
         return Plan(reply["question"].strip() or question, searches or [Search(question)])
+
+    def _shortlist(self, question: str, documents: list[dict]) -> list[dict]:
+        """A large library does not fit in a prompt: list the documents with the most similar passages."""
+        if len(documents) <= _MAX_LISTED:
+            return documents
+        rows = self.db.query(
+            f"""
+            SELECT doc_id FROM (SELECT doc_id, VECTOR_DISTANCE(embedding, :question, COSINE) AS distance
+                                FROM opi_passages
+                                ORDER BY distance
+                                FETCH APPROX FIRST {_MAX_LISTED * 10} ROWS ONLY)
+            GROUP BY doc_id
+            ORDER BY MIN(distance)
+            FETCH FIRST {_MAX_LISTED} ROWS ONLY""",
+            question=array.array("f", self.llm.embed([question], "question")[0]),
+        )
+        near = {r["doc_id"] for r in rows}
+        return [d for d in documents if d["doc_id"] in near]
 
     # -- searching -----------------------------------------------------------------------------
 
@@ -224,8 +243,8 @@ class Retriever:
             SELECT passage_id, VECTOR_DISTANCE(embedding, :question, COSINE) AS distance
             FROM opi_passages
             WHERE 1 = 1{where}
-            ORDER BY distance, passage_id
-            FETCH FIRST {_CANDIDATES} ROWS ONLY""",
+            ORDER BY distance
+            FETCH APPROX FIRST {_CANDIDATES} ROWS ONLY""",
             "Passages that mean something similar",
             trace,
             question=vector,
@@ -234,25 +253,30 @@ class Retriever:
         return [r["passage_id"] for r in rows]
 
     def _link(self, names: list[str], trace: Trace | None) -> list[dict]:
-        """Names in the question -> entities, by any known spelling; partial matches only as a fallback."""
+        """Names in the question -> entities, by any known spelling; partial matches only as a fallback.
+
+        At most two entities per name, so that one common name cannot crowd out the others.
+        """
         keys = [k for k in dict.fromkeys(map(name_key, names)) if k]
         if not keys:
             return []
         return self.db.query(
             """
-            SELECT entity_id, name, type, mentions
-            FROM (SELECT e.entity_id, e.name, e.type, q.key, a.alias_key,
-                         (SELECT COUNT(*) FROM opi_mentions m WHERE m.entity_id = e.entity_id) AS mentions,
-                         MIN(CASE WHEN a.alias_key = q.key THEN 0 ELSE 1 END) OVER (PARTITION BY q.key) AS best,
-                         CASE WHEN a.alias_key = q.key THEN 0 ELSE 1 END AS partial
-                  FROM JSON_TABLE(:keys, '$[*]' COLUMNS (key VARCHAR2(500) PATH '$')) q
-                  JOIN opi_aliases a ON a.alias_key = q.key
-                                     OR a.alias_key LIKE q.key || ' %' OR a.alias_key LIKE '% ' || q.key
-                  JOIN opi_entities e ON e.entity_id = a.entity_id)
-            WHERE partial = best
-            GROUP BY entity_id, name, type, mentions
-            ORDER BY mentions DESC
-            FETCH FIRST 6 ROWS ONLY""",
+            WITH candidates AS (
+                SELECT q.key, a.entity_id, MIN(CASE WHEN a.alias_key = q.key THEN 0 ELSE 1 END) AS partial,
+                       (SELECT COUNT(*) FROM opi_mentions m WHERE m.entity_id = a.entity_id) AS mentions
+                FROM JSON_TABLE(:keys, '$[*]' COLUMNS (key VARCHAR2(500) PATH '$')) q
+                JOIN opi_aliases a ON a.alias_key = q.key
+                                   OR a.alias_key LIKE q.key || ' %' OR a.alias_key LIKE '% ' || q.key
+                GROUP BY q.key, a.entity_id),
+            ranked AS (
+                SELECT c.*, MIN(partial) OVER (PARTITION BY key) AS best,
+                       ROW_NUMBER() OVER (PARTITION BY key ORDER BY partial, mentions DESC, entity_id) AS place
+                FROM candidates c)
+            SELECT DISTINCT e.entity_id, e.name, e.type, r.mentions
+            FROM ranked r JOIN opi_entities e ON e.entity_id = r.entity_id
+            WHERE r.partial = r.best AND r.place <= 2
+            ORDER BY r.mentions DESC""",
             "Entities named in the question",
             trace,
             keys=json.dumps(keys),
@@ -418,8 +442,14 @@ _STOP = frozenset(
 
 def text_query(text: str) -> str:
     """Free text -> an Oracle Text query: stemmed terms, any of which may match, more is better."""
-    words = dict.fromkeys(w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9]+|\d[\d.,]*\d|\d", text))
-    terms = [f"{{{w}}}" if w[0].isdigit() else f"${{{w}}}" for w in words if w not in _STOP]
+    if text.isupper():
+        text = text.lower()
+    found = re.findall(r"\d[\d.,]*\d|[^\W_]+(?:&[^\W_]+)*", text)
+    # "IT" and "US" are names, "it" and "us" are not. A single letter says nothing, a single digit does.
+    words = dict.fromkeys(
+        w.lower() for w in found if (len(w) > 1 or w.isdigit()) and (w.lower() not in _STOP or w.isupper())
+    )
+    terms = [f"{{{w}}}" if w[0].isdigit() or "&" in w else f"${{{w}}}" for w in words]
     return " ACCUM ".join(terms[:24])
 
 

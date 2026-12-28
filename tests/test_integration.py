@@ -53,6 +53,7 @@ def model(scripted):
         {
             "Identify this document": profile,
             "Extract a knowledge graph": graph,
+            "Which of these claims": {"true": [1, 2]},
             "numbered pairs": {"same": []},
             "Write three questions": {"questions": ["Who supplies Acme?"]},
             "table of contents": sections,
@@ -129,10 +130,19 @@ def test_answer_is_cited_checked_and_remembered(library, model):
     answer = events["answer"]
     assert [c["marker"] for c in answer["citations"]] == [1]
     assert len(answer["citations"][0]["boxes"][0]) == 4
-    assert answer["unverified"] == ["999"]
+    assert answer["unverified"] == ["999 million"]
     assert any("GRAPH_TABLE" in q["sql"] for q in events["evidence"]["queries"])
     [turn] = store.recent_turns(answer["session_id"])
     assert turn["question"] == "Who supplies Acme?"
+    [stored] = store.conversation(answer["session_id"])
+    assert stored["text"] == answer["text"] and stored["citations"] == answer["citations"]
+
+
+def test_a_large_library_is_shortlisted_for_the_planner(library, model, monkeypatch):
+    store, ids = library
+    monkeypatch.setattr("oracle_pageindex.retrieve._MAX_LISTED", 1)
+    listed = Retriever(store.db, model)._shortlist("We buy rotors from Borealis", store.documents())
+    assert [d["doc_id"] for d in listed] == [ids[2024]]
 
 
 def test_failed_model_leaves_nothing_behind(database, scripted, pdf, tmp_path):
@@ -202,6 +212,27 @@ def test_abbreviation_defined_in_a_later_document_joins_two_entities(database, s
         counts.append(len(store.entities()))
     assert counts == [2, 1]
     assert store.entities("GDB") == store.entities("Global Drone")
+
+
+def test_a_name_from_a_later_document_is_linked_in_earlier_ones(database, scripted, pdf, tmp_path):
+    def graph(prompt):  # the model overlooks the Osprey in the first document
+        found = [{"name": "Osprey", "type": "PRODUCT"}] if "second" in prompt else []
+        return {"entities": found, "relations": []}
+
+    model = scripted(
+        {
+            "Identify": {"title": "T", "subject": "", "description": ""},
+            "Write three questions": {"questions": []},
+            "Extract": graph,
+        }
+    )
+    store = Store(database)
+    for text in ("The Osprey drone is our first product.", "The Osprey drone is now in its second year."):
+        path = tmp_path / f"{len(text)}.pdf"
+        path.write_bytes(type(pdf)().new_page().line(text).build().tobytes())
+        index_pdf(store, model, path, workers=1)
+    [osprey] = store.entities("Osprey")
+    assert (osprey["passages"], osprey["mentions"]) == (2, 2)
 
 
 def test_long_and_hostile_questions_reach_oracle_safely(library, model):

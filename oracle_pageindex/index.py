@@ -6,14 +6,14 @@ import hashlib
 import logging
 import re
 import time
-from collections.abc import Callable
 from difflib import SequenceMatcher
 from pathlib import Path
 
 import pymupdf
 
-from .extract import extract_graph, profile_document, suggest_questions
+from .extract import Progress, extract_graph, profile_document, suggest_questions
 from .llm import LLMError, Ollama
+from .names import SMALL_WORDS
 from .outline import read_outline
 from .store import DocumentFile, DuplicateDocument, Store
 
@@ -23,8 +23,6 @@ logger = logging.getLogger(__name__)
 class EmbedModelMismatch(RuntimeError):
     pass
 
-
-Progress = Callable[[str, int, int], None]
 
 _MAX_NAME_DISTANCE = 0.25
 _PAIRS_PER_CALL = 20
@@ -67,9 +65,7 @@ def index_pdf(
     passages = [p for s in outline.sections for p in s.passages]
 
     profile = profile_document(llm, path.name, outline)
-    graph = extract_graph(
-        llm, profile, passages, workers, lambda done, total: progress("Extracting entities", done, total)
-    )
+    graph = extract_graph(llm, profile, passages, workers, progress)
 
     progress("Embedding passages", 0, 0)
     headings = outline.headings(profile.title)
@@ -88,11 +84,11 @@ def index_pdf(
         "outline_source": outline.source,
         "sections": len(outline.sections),
         "passages": len(passages),
-        "entities": len(graph.entities) - merged,
-        "mentions": len(graph.mentions),
+        **store.document_counts(doc_id),
         "relations": len(graph.relations),
         "merged": merged,
         "skipped_excerpts": graph.failed_chunks,
+        "unread_pages": outline.unread,
         "seconds": round(time.monotonic() - started, 1),
     }
 
@@ -116,11 +112,15 @@ def could_be_same(a: str, b: str) -> bool:
         return False
     words_a, words_b = (set(re.findall(r"\w[\w.&]*", name)) for name in (a, b))
     if words_a < words_b or words_b < words_a:
-        return all(w.islower() or w in _QUALIFIERS for w in words_a ^ words_b)
+        extra = [w for w in words_a ^ words_b if w not in _QUALIFIERS and w not in SMALL_WORDS]
+        return not extra or (len(extra) == 1 and extra[0].islower())
     if _initials(a) == _letters(b) or _initials(b) == _letters(a):
         return True
     if a.isupper() and b.isupper():  # GPU and CPU are one letter apart
         return False
+    if len(words_a) > 1 and len(words_b) > 1 and words_a & words_b:  # what differs has to be a spelling variant
+        ours, theirs = " ".join(sorted(words_a - words_b)), " ".join(sorted(words_b - words_a))
+        return SequenceMatcher(None, ours.casefold(), theirs.casefold()).ratio() > 0.75
     return SequenceMatcher(None, a.casefold(), b.casefold()).ratio() > 0.65
 
 
