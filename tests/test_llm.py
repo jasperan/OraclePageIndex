@@ -1,120 +1,85 @@
-import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
+"""The Ollama client against a fake server."""
+
 import json
 
-from oracle_pageindex.llm import OllamaClient, OllamaError
+import httpx
+import pytest
+
+from oracle_pageindex import llm as llm_module
+from oracle_pageindex.llm import LLMError, Ollama
+
+SCHEMA = {"type": "object"}
 
 
-@pytest.fixture
-def client():
-    return OllamaClient(base_url="http://localhost:11434", model="llama3.1")
+def client(handler, monkeypatch, cache=None):
+    monkeypatch.setattr(llm_module.time, "sleep", lambda s: None)
+    ollama = Ollama("http://test", "m", "e", cache=cache)
+    ollama._http = httpx.Client(base_url="http://test", transport=httpx.MockTransport(handler))
+    return ollama
 
 
-def test_client_init(client):
-    assert client.base_url == "http://localhost:11434"
-    assert client.model == "llama3.1"
+def reply(content):
+    return httpx.Response(200, json={"message": {"content": content}})
 
 
-@pytest.mark.asyncio
-async def test_chat_async(client):
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.json.return_value = {
-        "message": {"role": "assistant", "content": "test response"}
-    }
-    mock_response.raise_for_status = MagicMock()
+def test_schema_is_sent_as_a_decoding_constraint(monkeypatch):
+    seen = []
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_response):
-        result = await client.chat_async("test prompt")
-        assert result == "test response"
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return reply('{"a": 1}')
+
+    assert client(handler, monkeypatch).json("hi", SCHEMA) == {"a": 1}
+    assert seen[0]["format"] == SCHEMA and seen[0]["options"]["temperature"] == 0
 
 
-def test_chat_sync(client):
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.json.return_value = {
-        "message": {"role": "assistant", "content": "sync response"}
-    }
-    mock_response.raise_for_status = MagicMock()
-
-    with patch("httpx.Client.post", return_value=mock_response):
-        result = client.chat("test prompt")
-        assert result == "sync response"
+def test_missing_model_says_how_to_get_it(monkeypatch):
+    with pytest.raises(LLMError, match="ollama pull m"):
+        client(lambda r: httpx.Response(404, json={"error": "not found"}), monkeypatch).json("hi", SCHEMA)
 
 
-def test_chat_raises_ollama_error_on_max_retries(client):
-    with patch("httpx.Client.post", side_effect=ConnectionError("refused")):
-        with pytest.raises(OllamaError, match="Max retries"):
-            client.chat("test prompt", max_retries=1)
+def test_server_errors_are_retried(monkeypatch):
+    responses = iter([httpx.Response(500), httpx.Response(503), reply("{}")])
+    assert client(lambda r: next(responses), monkeypatch).json("hi", SCHEMA) == {}
 
 
-@pytest.mark.asyncio
-async def test_chat_async_raises_ollama_error_on_max_retries(client):
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock,
-               side_effect=ConnectionError("refused")):
-        with pytest.raises(OllamaError, match="Max retries"):
-            await client.chat_async("test prompt", max_retries=1)
+def test_unreachable_server_fails_at_once(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(LLMError, match="ollama serve"):
+        client(handler, monkeypatch).json("hi", SCHEMA)
+    assert len(calls) == 1
 
 
-def test_maybe_no_think_qwen3():
-    qwen_client = OllamaClient(model="qwen3:8b")
-    result = qwen_client._maybe_no_think("hello")
-    assert result.endswith("/no_think")
+def test_truncated_json_is_reported_not_returned(monkeypatch):
+    with pytest.raises(LLMError, match="tokens"):
+        client(lambda r: reply('{"a": ['), monkeypatch).json("hi", SCHEMA)
 
 
-def test_maybe_no_think_non_qwen():
-    client = OllamaClient(model="llama3.1")
-    result = client._maybe_no_think("hello")
-    assert "/no_think" not in result
+def test_cache_survives_a_restart_and_depends_on_the_prompt(monkeypatch, tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return reply(json.dumps({"n": len(calls)}))
+
+    first = client(handler, monkeypatch, tmp_path / "c.db")
+    assert first.json("a", SCHEMA) == {"n": 1}
+    second = client(handler, monkeypatch, tmp_path / "c.db")
+    assert second.json("a", SCHEMA) == {"n": 1}
+    assert second.json("b", SCHEMA) == {"n": 2}
 
 
-def test_extract_json_from_response(client):
-    raw = '```json\n{"key": "value"}\n```'
-    result = client.extract_json(raw)
-    assert result == {"key": "value"}
+def test_error_in_the_middle_of_a_stream_is_raised(monkeypatch):
+    lines = '{"message": {"content": "Net "}}\n{"error": "out of memory"}\n'
+    with pytest.raises(LLMError, match="out of memory"):
+        list(client(lambda r: httpx.Response(200, text=lines), monkeypatch).stream([]))
 
 
-def test_extract_json_plain(client):
-    raw = '{"key": "value"}'
-    result = client.extract_json(raw)
-    assert result == {"key": "value"}
-
-
-def test_extract_json_malformed_returns_empty(client):
-    raw = "This is not JSON at all"
-    result = client.extract_json(raw)
-    assert result == {}
-
-
-def test_embed_returns_vector(client):
-    """embed() calls /api/embed and returns float list."""
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.json.return_value = {"embeddings": [[0.1, -0.2, 0.3]]}
-    mock_response.raise_for_status = MagicMock()
-
-    with patch("httpx.Client.post", return_value=mock_response):
-        vec = client.embed("Apple Inc.")
-    assert isinstance(vec, list)
-    assert len(vec) == 3
-    assert vec[0] == 0.1
-
-
-def test_embed_uses_custom_model(client):
-    """embed() uses the specified model, not the default chat model."""
-    mock_response = MagicMock()
-    mock_response.json.return_value = {"embeddings": [[0.1]]}
-    mock_response.raise_for_status = MagicMock()
-
-    with patch("httpx.Client.post", return_value=mock_response) as mock_post:
-        client.embed("test", model="nomic-embed-text")
-        call_args = mock_post.call_args
-        payload = call_args[1]["json"]
-        assert payload["model"] == "nomic-embed-text"
-
-
-def test_embed_returns_empty_on_error(client):
-    """embed() returns empty list on API failure."""
-    with patch("httpx.Client.post", side_effect=Exception("connection refused")):
-        vec = client.embed("test")
-    assert vec == []
+def test_stream_yields_text_as_it_arrives(monkeypatch):
+    lines = "\n".join(json.dumps({"message": {"content": c}}) for c in ("Net ", "sales", "")) + "\n"
+    assert list(client(lambda r: httpx.Response(200, text=lines), monkeypatch).stream([])) == ["Net ", "sales"]

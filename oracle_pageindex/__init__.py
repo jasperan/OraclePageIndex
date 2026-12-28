@@ -1,3 +1,5 @@
-"""OraclePageIndex - Oracle AI Database powered document intelligence with Property Graphs."""
+"""Turn PDFs into a property graph in Oracle AI Database, and get answers that cite the page."""
 
-__version__ = "0.2.0"
+from importlib.metadata import version
+
+__version__ = version("oracle-pageindex")

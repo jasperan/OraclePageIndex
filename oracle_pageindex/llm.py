@@ -1,194 +1,152 @@
-import httpx
+"""Ollama client: schema-constrained JSON, streaming text and batched embeddings."""
+
+from __future__ import annotations
+
+import hashlib
 import json
 import logging
-import asyncio
-import re
+import sqlite3
+import threading
 import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Literal
+
+import httpx
 
 logger = logging.getLogger(__name__)
 
-# Retry configuration
-_DEFAULT_MAX_RETRIES = 15
-_DEFAULT_TIMEOUT = 600.0  # 10 minutes per request
-_BACKOFF_BASE = 2.0       # exponential backoff base
-_BACKOFF_MAX = 60.0       # cap wait at 60s
+_ATTEMPTS = 3
+
+# Some embedding models are trained with a prefix that says what the text is for.
+_EMBED_PREFIX = {
+    "embeddinggemma": {
+        "passage": "title: none | text: ",
+        "question": "task: search result | query: ",
+        "name": "task: sentence similarity | query: ",
+    },
+    "nomic-embed-text": {"passage": "search_document: ", "question": "search_query: ", "name": "clustering: "},
+}
 
 
-class OllamaError(Exception):
-    """Raised when all LLM retry attempts are exhausted."""
+class LLMError(RuntimeError):
+    """The model could not be reached or did not return a usable reply."""
 
 
-def _backoff_sleep(attempt):
-    """Exponential backoff: 2s, 4s, 8s, 16s, 32s, 60s, 60s, ..."""
-    wait = min(_BACKOFF_BASE ** (attempt + 1), _BACKOFF_MAX)
-    logger.info(f"Retrying in {wait:.0f}s...")
-    time.sleep(wait)
-
-
-async def _backoff_sleep_async(attempt):
-    wait = min(_BACKOFF_BASE ** (attempt + 1), _BACKOFF_MAX)
-    logger.info(f"Retrying in {wait:.0f}s...")
-    await asyncio.sleep(wait)
-
-
-def _build_request_body(model, messages, temperature, num_ctx):
-    """Build the Ollama /api/chat request body (shared by sync/async)."""
-    return {
-        "model": model,
-        "messages": messages,
-        "stream": False,
-        "options": {"temperature": temperature, "num_ctx": num_ctx},
-    }
-
-
-class OllamaClient:
-    def __init__(self, base_url="http://localhost:11434", model="llama3.1",
-                 temperature=0, num_ctx=16384):
-        self.base_url = base_url
+class Ollama:
+    def __init__(self, url: str, model: str, embed_model: str, num_ctx: int = 16384, cache: Path | None = None):
         self.model = model
-        self.temperature = temperature
+        self.embed_model = embed_model
         self.num_ctx = num_ctx
+        self._http = httpx.Client(base_url=url, timeout=httpx.Timeout(600, connect=5))
+        self._url = url
+        self._cache = _Cache(cache) if cache else None
 
-    def _maybe_no_think(self, prompt: str) -> str:
-        """Append /no_think for qwen3 models to disable internal reasoning."""
-        if "qwen3" in self.model.lower():
-            return prompt + "\n/no_think"
-        return prompt
+    def close(self) -> None:
+        self._http.close()
 
-    def _build_messages(self, prompt: str, chat_history: list | None = None) -> list:
-        messages = list(chat_history) if chat_history else []
-        messages.append({"role": "user", "content": self._maybe_no_think(prompt)})
-        return messages
-
-    def chat(self, prompt: str, chat_history: list | None = None,
-             max_retries: int = _DEFAULT_MAX_RETRIES) -> str:
-        messages = self._build_messages(prompt, chat_history)
-        body = _build_request_body(self.model, messages, self.temperature, self.num_ctx)
-
-        for attempt in range(max_retries):
-            try:
-                with httpx.Client(timeout=_DEFAULT_TIMEOUT) as client:
-                    response = client.post(f"{self.base_url}/api/chat", json=body)
-                    response.raise_for_status()
-                    return response.json()["message"]["content"]
-            except Exception as e:
-                logger.error(f"Ollama API error (attempt {attempt + 1}/{max_retries}): {e}")
-                if attempt < max_retries - 1:
-                    _backoff_sleep(attempt)
-
-        raise OllamaError(f"Max retries ({max_retries}) reached for prompt: {prompt[:100]}...")
-
-    async def chat_async(self, prompt: str,
-                         max_retries: int = _DEFAULT_MAX_RETRIES) -> str:
-        messages = self._build_messages(prompt)
-        body = _build_request_body(self.model, messages, self.temperature, self.num_ctx)
-
-        for attempt in range(max_retries):
-            try:
-                async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as client:
-                    response = await client.post(f"{self.base_url}/api/chat", json=body)
-                    response.raise_for_status()
-                    return response.json()["message"]["content"]
-            except Exception as e:
-                logger.error(f"Ollama API error (attempt {attempt + 1}/{max_retries}): {e}")
-                if attempt < max_retries - 1:
-                    await _backoff_sleep_async(attempt)
-
-        raise OllamaError(f"Max retries ({max_retries}) reached for prompt: {prompt[:100]}...")
-
-    INTENT_CLASSIFICATION_PROMPT = """Classify the intent of this question and extract the key entities mentioned.
-
-Intent types:
-- LOOKUP: Direct question about a specific entity ("What is X?", "Tell me about X")
-- RELATIONSHIP: How two or more entities relate ("How does X relate to Y?", "Connection between X and Y")
-- EXPLORATION: Broad exploration of a topic ("What are the risks?", "Key findings")
-- COMPARISON: Compare entities ("X vs Y", "Compare X and Y", "Differences between X and Y")
-- HIERARCHICAL: Drill into document structure ("Details about section X", "Subsections of X")
-- TEMPORAL: Changes over time or between versions ("What changed?", "Differences between 2023 and 2024")
-
-Return ONLY valid JSON:
-{"intent": "INTENT_TYPE", "entities": ["entity1", "entity2"]}
-
-Question: """
-
-    def classify_intent(self, question: str) -> tuple:
-        """Classify query intent and extract key entities.
-
-        Returns:
-            tuple of (QueryIntent, list[str]) - the intent enum and extracted entity names
-        """
-        from oracle_pageindex.models import QueryIntent
-
+    def json(self, prompt: str, schema: dict, max_tokens: int = 2048) -> dict:
+        """Ask for a reply that matches a JSON schema. The grammar is enforced while decoding."""
+        body = self._chat_body([{"role": "user", "content": prompt}], max_tokens) | {"format": schema}
+        key = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+        if self._cache and (hit := self._cache.get(key)) is not None:
+            return json.loads(hit)
+        reply = self._post("/api/chat", body)["message"]["content"]
         try:
-            response = self.chat(self.INTENT_CLASSIFICATION_PROMPT + question, max_retries=3)
-            parsed = self.extract_json(response)
+            parsed = json.loads(reply)
+        except json.JSONDecodeError:  # only possible when the reply hit max_tokens
+            raise LLMError(f"{self.model} ran past {max_tokens} tokens without closing its JSON reply") from None
+        if self._cache:
+            self._cache.put(key, reply)
+        return parsed
 
-            intent_str = parsed.get("intent", "EXPLORATION").upper()
-            entities = parsed.get("entities", [])
-
-            # Map string to enum, default to EXPLORATION
-            try:
-                intent = QueryIntent(intent_str)
-            except ValueError:
-                intent = QueryIntent.EXPLORATION
-
-            # Ensure entities is a list of strings
-            if not isinstance(entities, list):
-                entities = []
-            entities = [str(e) for e in entities if e]
-
-            return intent, entities
-
-        except Exception:
-            return QueryIntent.EXPLORATION, []
-
-    def embed(self, text: str, model: str | None = None) -> list[float]:
-        """Get embedding vector for text via Ollama /api/embed endpoint.
-
-        Args:
-            text: The text to embed (typically an entity name).
-            model: Optional embedding model override. Defaults to self.model.
-
-        Returns:
-            List of floats (the embedding vector), or empty list on error.
-        """
-        embed_model = model or self.model
+    def stream(self, messages: list[dict], max_tokens: int = 1024) -> Iterator[str]:
+        body = self._chat_body(messages, max_tokens) | {"stream": True}
         try:
-            with httpx.Client(timeout=30.0) as client:
-                resp = client.post(
-                    f"{self.base_url}/api/embed",
-                    json={"model": embed_model, "input": text},
-                )
-                resp.raise_for_status()
-                embeddings = resp.json().get("embeddings", [[]])
-                return embeddings[0] if embeddings else []
-        except Exception as e:
-            logger.error(f"Embedding error: {e}")
-            return []
+            with self._http.stream("POST", "/api/chat", json=body) as response:
+                if response.status_code != 200:
+                    response.read()
+                    self._raise_for(response)
+                for line in filter(None, response.iter_lines()):
+                    part = json.loads(line)
+                    if "error" in part:
+                        raise LLMError(f"Ollama stopped while answering: {part['error']}")
+                    if text := part["message"]["content"]:
+                        yield text
+        except httpx.TransportError as e:
+            raise LLMError(self._unreachable(e)) from e
 
-    @staticmethod
-    def extract_json(content: str):
-        """Extract JSON from LLM output that may be wrapped in markdown fences."""
+    def embed(self, texts: list[str], kind: Literal["passage", "question", "name"]) -> list[list[float]]:
+        prefix = _EMBED_PREFIX.get(self.embed_model.split(":")[0], {}).get(kind, "")
+        vectors: list[list[float]] = []
+        for i in range(0, len(texts), 64):
+            batch = [prefix + t for t in texts[i : i + 64]]
+            reply = self._post("/api/embed", {"model": self.embed_model, "input": batch})
+            vectors.extend(reply["embeddings"])
+        return vectors
+
+    def missing_models(self) -> list[str]:
+        """Configured models that are not pulled yet. Raises LLMError if Ollama is not running."""
         try:
-            start_idx = content.find("```json")
-            if start_idx != -1:
-                start_idx += 7
-                end_idx = content.rfind("```")
-                json_content = content[start_idx:end_idx].strip()
-            else:
-                json_content = content.strip()
+            tags = self._http.get("/api/tags").raise_for_status().json()["models"]
+        except httpx.HTTPError as e:
+            raise LLMError(self._unreachable(e)) from e
+        have = {t["name"] for t in tags} | {t["name"].removesuffix(":latest") for t in tags}
+        return [m for m in (self.model, self.embed_model) if m not in have]
 
-            json_content = re.sub(r"\bNone\b", "null", json_content)
-            json_content = json_content.replace(",]", "]").replace(",}", "}")
-            return json.loads(json_content)
-        except json.JSONDecodeError:
+    # -- internals -----------------------------------------------------------------------------
+
+    def _chat_body(self, messages: list[dict], max_tokens: int) -> dict:
+        return {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "think": False,
+            "options": {"temperature": 0, "num_ctx": self.num_ctx, "num_predict": max_tokens},
+        }
+
+    def _post(self, path: str, body: dict) -> dict:
+        for attempt in range(1, _ATTEMPTS + 1):
             try:
-                json_content = json_content.replace("\n", " ").replace("\r", " ")
-                json_content = " ".join(json_content.split())
-                return json.loads(json_content)
-            except Exception:
-                logger.error("Failed to parse JSON from LLM response")
-                return {}
-        except Exception:
-            logger.error("Unexpected error extracting JSON")
-            return {}
+                response = self._http.post(path, json=body)
+                if response.status_code < 500:
+                    self._raise_for(response)
+                    return response.json()
+                problem = f"HTTP {response.status_code}: {response.text[:200]}"
+            except httpx.ConnectError as e:
+                raise LLMError(self._unreachable(e)) from e
+            except httpx.TransportError as e:
+                problem = repr(e)
+            logger.warning("Ollama call failed (%d/%d): %s", attempt, _ATTEMPTS, problem)
+            if attempt < _ATTEMPTS:
+                time.sleep(2**attempt)
+        raise LLMError(f"Ollama failed {_ATTEMPTS} times: {problem}")
+
+    def _raise_for(self, response: httpx.Response) -> None:
+        if response.status_code == 404:
+            model = json.loads(response.request.content).get("model", self.model)
+            raise LLMError(f"Model '{model}' is not available. Run: ollama pull {model}")
+        if response.status_code >= 400:
+            raise LLMError(f"Ollama rejected the request: {response.text[:300]}")
+
+    def _unreachable(self, error: Exception) -> str:
+        return f"Ollama is not reachable at {self._url} ({type(error).__name__}). Start it with: ollama serve"
+
+
+class _Cache:
+    """Replies kept on disk, so an interrupted indexing run resumes instead of starting over."""
+
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._db.execute("CREATE TABLE IF NOT EXISTS replies (key TEXT PRIMARY KEY, reply TEXT) WITHOUT ROWID")
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT reply FROM replies WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def put(self, key: str, reply: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO replies VALUES (?, ?)", (key, reply))

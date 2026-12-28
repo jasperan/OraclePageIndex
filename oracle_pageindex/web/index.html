@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>OraclePageIndex</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23ffe169'/%3E%3Cpath d='M5 4h6M5 8h6M5 12h3' stroke='%23171717' stroke-width='1.5'/%3E%3C/svg%3E">
+  <link rel="preload" href="/web/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <aside id="library" aria-label="Library">
+    <h1>OraclePageIndex</h1>
+    <nav id="documents" aria-label="Documents"></nav>
+    <nav id="outline" aria-label="Table of contents"></nav>
+    <p id="stats"></p>
+  </aside>
+
+  <main>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-ask" aria-controls="ask" aria-selected="true">Ask</button>
+      <button role="tab" id="tab-entities" aria-controls="entities" aria-selected="false" tabindex="-1">Entities</button>
+      <button id="new-conversation" class="quiet" hidden>New conversation</button>
+    </div>
+
+    <section id="ask" role="tabpanel" aria-labelledby="tab-ask">
+      <div id="conversation" aria-live="polite"></div>
+      <form id="composer">
+        <textarea id="question" rows="1" maxlength="1000" placeholder="Ask about these documents" aria-label="Question"></textarea>
+        <button type="submit">Ask</button>
+      </form>
+    </section>
+
+    <section id="entities" role="tabpanel" aria-labelledby="tab-entities" hidden>
+      <div id="entity-filter">
+        <input id="entity-search" type="search" placeholder="Find a name" aria-label="Find an entity">
+        <select id="entity-type" aria-label="Type">
+          <option value="">All types</option>
+          <option value="ORGANIZATION">Organizations</option>
+          <option value="PERSON">People</option>
+          <option value="PRODUCT">Products</option>
+          <option value="TECHNOLOGY">Technologies</option>
+          <option value="LOCATION">Locations</option>
+          <option value="LAW">Laws</option>
+          <option value="EVENT">Events</option>
+          <option value="CONCEPT">Concepts</option>
+        </select>
+      </div>
+      <div id="entity-list"></div>
+      <article id="entity" hidden></article>
+    </section>
+  </main>
+
+  <section id="reader" aria-label="Page viewer">
+    <header>
+      <button id="close-reader" class="quiet" aria-label="Close page viewer">Close</button>
+      <span id="reader-title"></span>
+      <span class="pager">
+        <button id="previous" aria-label="Previous page">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+        </button>
+        <input id="page" inputmode="numeric" aria-label="Page"><span id="page-count"></span>
+        <button id="next" aria-label="Next page">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+        </button>
+      </span>
+    </header>
+    <div id="sheet-scroll" tabindex="0"><div id="sheet"><img id="sheet-image" alt=""><div id="marks"></div></div></div>
+  </section>
+
+  <script type="module" src="/web/app.js"></script>
+</body>
+</html>

@@ -1,297 +1,351 @@
-"""CLI entry point for OraclePageIndex.
+"""Command line: ``oracle-pageindex index report.pdf``, then ``oracle-pageindex ask "..."``."""
 
-Subcommands
------------
-init            Initialize the Oracle database schema.
-index <file>    Index a PDF document into the knowledge graph.
-query <question> Query the knowledge graph with a natural-language question.
-serve           Start the FastAPI visualization server.
-
-All subcommands accept optional ``--model`` and ``--oracle-dsn`` overrides.
-"""
+from __future__ import annotations
 
 import argparse
 import logging
 import os
+import re
 import sys
+from functools import partial
+from pathlib import Path
 
-from oracle_pageindex.db import OracleDB
-from oracle_pageindex.graph import GraphStore
-from oracle_pageindex.llm import OllamaClient
-from oracle_pageindex.utils import ConfigLoader
+import oracledb
+from rich.console import Console
+from rich.logging import RichHandler
+from rich.markdown import Markdown
+from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+from rich.syntax import Syntax
+from rich.table import Table
+from rich.text import Text
+from rich.tree import Tree
 
-logger = logging.getLogger("oracle_pageindex")
+from . import __version__
+from .answer import Answerer
+from .config import Settings
+from .db import Database
+from .extract import ENTITY_TYPES
+from .index import EmbedModelMismatch, index_pdf
+from .llm import LLMError, Ollama
+from .store import DuplicateDocument, Store
 
-
-# ---------------------------------------------------------------------------
-# Configuration helper
-# ---------------------------------------------------------------------------
-
-def get_config(args):
-    """Load config.yaml and apply any CLI overrides from *args*."""
-    overrides = {}
-    if getattr(args, "model", None):
-        overrides["ollama"] = {"model": args.model}
-    if getattr(args, "oracle_dsn", None):
-        overrides["oracle"] = {"dsn": args.oracle_dsn}
-    loader = ConfigLoader()
-    return loader.load(overrides if overrides else None)
-
-
-def _make_llm(cfg):
-    """Build an OllamaClient from config."""
-    return OllamaClient(
-        base_url=cfg.ollama_base_url,
-        model=cfg.ollama_model,
-        temperature=cfg.ollama_temperature,
-        num_ctx=getattr(cfg, "ollama_num_ctx", 16384),
-    )
+out = Console(highlight=False)
+err = Console(stderr=True, highlight=False)
 
 
-def _make_db(cfg):
-    """Build an OracleDB from config."""
-    return OracleDB(
-        user=cfg.oracle_user,
-        password=cfg.oracle_password,
-        dsn=cfg.oracle_dsn,
-    )
+class CommandError(Exception):
+    """A problem the user can fix; printed without a traceback."""
 
 
-# ---------------------------------------------------------------------------
-# Subcommand handlers
-# ---------------------------------------------------------------------------
-
-def cmd_init(args):
-    """Initialize the Oracle database schema."""
-    cfg = get_config(args)
-    db = _make_db(cfg)
-    try:
-        db.init_schema()
-        print("Schema initialized successfully.")
-    finally:
-        db.close()
+# -- commands ----------------------------------------------------------------------------------
 
 
-def cmd_index(args):
-    """Index a PDF document into the knowledge graph."""
-    from oracle_pageindex.indexer import Indexer
+def cmd_doctor(args, settings: Settings) -> int:
+    """Check every dependency and say how to fix what is missing."""
+    healthy = True
 
-    cfg = get_config(args)
-    llm = _make_llm(cfg)
-    db = _make_db(cfg)
-    try:
-        indexer = Indexer(llm=llm, db=db, opt=cfg)
-        stats = indexer.index_pdf(
-            args.file,
-            doc_group=getattr(args, "doc_group", None),
-            doc_version=getattr(args, "doc_version", 1),
+    def report(ok: bool, name: str, detail: str) -> None:
+        nonlocal healthy
+        healthy &= ok
+        out.print(
+            Text.assemble(
+                ("ok    " if ok else "FIX   ", "green" if ok else "bold red"),
+                f"{name:<10}",
+                (detail, "dim" if ok else ""),
+            )
         )
-        print("Indexing complete.")
-        print(f"  Document:      {stats.get('doc_name', 'N/A')}")
-        print(f"  Sections:      {stats.get('sections', 0)}")
-        print(f"  Entities:      {stats.get('entities', 0)}")
-        print(f"  Relationships: {stats.get('relationships', 0)}")
-    finally:
-        db.close()
 
-
-def cmd_query(args):
-    """Query the knowledge graph and print the answer."""
-    from oracle_pageindex.query import QueryEngine
-
-    cfg = get_config(args)
-    llm = _make_llm(cfg)
-    db = _make_db(cfg)
     try:
-        graph = GraphStore(db)
-        engine = QueryEngine(llm=llm, graph=graph)
-        session_id = getattr(args, "session_id", None)
-        result = engine.query(args.question, session_id=session_id)
-
-        print("\nAnswer:")
-        print(result.answer or "No answer returned.")
-
-        if result.session_id is not None:
-            print(f"\nSession ID: {result.session_id}")
-
-        if result.sources:
-            print("\nSources:")
-            for src in result.sources:
-                title = src.get("title", "Untitled")
-                doc = src.get("doc_name", "")
-                print(f"  - {title}" + (f" ({doc})" if doc else ""))
-
-        if result.related_entities:
-            print("\nRelated entities:")
-            for ent in result.related_entities:
-                name = ent.get("name", "")
-                etype = ent.get("entity_type", "")
-                print(f"  - {name}" + (f" [{etype}]" if etype else ""))
-
-        if result.graph_queries:
-            print(f"\nGraph queries executed: {len(result.graph_queries)}")
-            for gq in result.graph_queries:
-                print(f"  - {gq.purpose} ({gq.rows_returned} rows, {gq.execution_ms:.0f}ms)")
-    finally:
+        db = Database(settings.oracle_user, settings.oracle_password, settings.oracle_dsn)
+        version = db.query("SELECT version_full AS v FROM product_component_version FETCH FIRST 1 ROW ONLY")[0]["v"]
+        report(True, "database", f"{settings.oracle_user}@{settings.oracle_dsn}, version {version}")
+        ready = db.has_schema()
+        if ready:
+            s = Store(db).stats()
+            report(True, "schema", f"{s['documents']} documents, {s['passages']} passages, {s['entities']} entities")
+        else:
+            report(False, "schema", "run: oracle-pageindex init")
         db.close()
-
-
-def cmd_enrich(args):
-    """Run the graph enrichment agent to discover missing relationships."""
-    from oracle_pageindex.enricher import GraphEnricher
-
-    cfg = get_config(args)
-    llm = _make_llm(cfg)
-    db = _make_db(cfg)
+    except oracledb.Error as e:
+        report(False, "database", f"{_first_line(e)}\n{'':16}run: docker compose up -d --wait")
+    llm = Ollama(settings.ollama_url, settings.model, settings.embed_model)
     try:
-        graph = GraphStore(db)
-        enricher = GraphEnricher(llm=llm, graph_store=graph)
-        stats = enricher.enrich(
-            max_candidates=args.max_candidates,
-            dry_run=args.dry_run,
-            doc_id=getattr(args, "doc_id", None),
+        missing = llm.missing_models()
+        report(True, "ollama", settings.ollama_url)
+        for model in (settings.model, settings.embed_model):
+            report(model not in missing, "model", model if model not in missing else f"run: ollama pull {model}")
+    except LLMError as e:
+        report(False, "ollama", str(e))
+    return 0 if healthy else 1
+
+
+def cmd_init(args, settings: Settings) -> int:
+    db = _connect(settings, need_schema=False)
+    if args.reset:
+        if not args.yes and input("This deletes every indexed document. Type 'reset' to continue: ") != "reset":
+            raise CommandError("Nothing was changed.")
+        db.drop_schema()
+    db.create_schema()
+    out.print("Schema and property graph [bold]document_graph[/] are ready.")
+    return 0
+
+
+def cmd_index(args, settings: Settings) -> int:
+    paths = [Path(p) for p in args.files]
+    for path in paths:
+        if not path.is_file():
+            raise CommandError(f"No such file: {path}")
+    if args.edition is not None and not args.group:
+        raise CommandError("--edition needs --group, the name shared by all editions of the document.")
+    if args.group and args.edition is None:
+        raise CommandError("--group needs --edition, for example the year of this edition.")
+    if args.group and len(paths) > 1:
+        raise CommandError("--group and --edition describe one file; index the editions one by one.")
+
+    store, llm = Store(_connect(settings)), _llm(settings, cached=True)
+    if missing := llm.missing_models():
+        raise CommandError("Models are missing. Run: " + " && ".join(f"ollama pull {m}" for m in missing))
+    failed = 0
+    for path in paths:
+        try:
+            with Progress(
+                SpinnerColumn(),
+                TextColumn("{task.description:<22}"),
+                BarColumn(),
+                MofNCompleteColumn(),
+                TimeElapsedColumn(),
+                console=err,
+                transient=True,
+            ) as bar:
+                task = bar.add_task("Starting", total=None)
+                stats = index_pdf(
+                    store,
+                    llm,
+                    path,
+                    args.group,
+                    args.edition,
+                    settings.workers,
+                    partial(_show_progress, bar, task),
+                )
+        except (DuplicateDocument, ValueError) as e:
+            err.print(f"[yellow]Skipped[/] {path.name}: {e}")
+            failed += 1
+            continue
+        out.print(f"[bold]{stats['title']}[/]  [dim]document {stats['doc_id']}, {stats['seconds']:.0f} s[/]")
+        out.print(
+            f"  {stats['pages']} pages, {stats['sections']} sections (from {stats['outline_source']}), {stats['passages']} passages\n"
+            f"  {stats['entities']} entities, {stats['mentions']} mentions, {stats['relations']} relations"
         )
-        print("Enrichment complete.")
-        print(f"  Candidates analyzed: {stats['candidates_analyzed']}")
-        print(f"  New relationships:   {stats['new_relationships']}")
-        print(f"  LLM calls:           {stats['llm_calls']}")
-        if stats["relationship_types"]:
-            print("  Relationship types:")
-            for rtype, count in stats["relationship_types"].items():
-                print(f"    {rtype}: {count}")
-        if args.dry_run:
-            print("  (dry run -- no edges inserted)")
-    finally:
-        db.close()
+        if stats["skipped_excerpts"]:
+            out.print(
+                f"  [yellow]{stats['skipped_excerpts']} excerpts gave no usable reply and carry no new entities[/]"
+            )
+    return 1 if failed else 0
 
 
-def cmd_serve(args):
-    """Start the FastAPI visualization server."""
+def _show_progress(bar: Progress, task, stage: str, done: int, total: int) -> None:
+    bar.update(task, description=stage, completed=done, total=total or None)
+
+
+def cmd_ask(args, settings: Settings) -> int:
+    answerer = Answerer(Store(_connect(settings)), _llm(settings))
+    evidence: dict = {}
+    for event in answerer.ask(args.question, args.session, args.passages):
+        if event.kind == "plan":
+            for search in event.data["searches"]:
+                err.print(f"[dim]looking for: {search['query']}[/]")
+        elif event.kind == "evidence":
+            evidence = event.data
+            if args.sql:
+                _print_queries(evidence["queries"])
+        elif event.kind == "answer":
+            answer = event.data
+    out.print()
+    out.print(Markdown(answer["text"]))
+    if answer["citations"]:
+        out.print()
+    for c in answer["citations"]:
+        path = c["heading"].split(" > ", 1)[-1]
+        out.print(
+            Text.assemble((f"  [{c['marker']}] ", "bold"), f"{c['doc_title']}, page {c['page']}", (f"  {path}", "dim")),
+            soft_wrap=True,
+        )
+    if answer["unverified"]:
+        out.print(f"\n[yellow]Not printed in the cited passages, so check them:[/] {', '.join(answer['unverified'])}")
+    if answer["session_id"]:
+        out.print(f"\n[dim]Follow up with: --session {answer['session_id']}[/]", soft_wrap=True)
+    return 0
+
+
+def _print_queries(queries: list[dict]) -> None:
+    for q in queries:
+        out.print(f"\n[bold]{q['purpose']}[/]  [dim]{q['rows']} rows, {q['ms']} ms[/]")
+        out.print(Syntax(q["sql"], "sql", theme="ansi_dark", background_color="default", word_wrap=True))
+        out.print(f"[dim]{', '.join(f':{k} = {v!r}' for k, v in q['binds'].items())}[/]")
+
+
+def cmd_docs(args, settings: Settings) -> int:
+    table = Table("id", "title", "edition", "pages", "sections", "passages", box=None, header_style="dim")
+    for d in Store(_connect(settings)).documents():
+        edition = f"{d['doc_group']} {d['doc_version']}" if d["doc_group"] else ""
+        table.add_row(
+            str(d["doc_id"]), d["title"], edition, str(d["page_count"]), str(d["sections"]), str(d["passages"])
+        )
+    out.print(table if table.row_count else "No documents yet. Add one with: oracle-pageindex index report.pdf")
+    return 0
+
+
+def cmd_outline(args, settings: Settings) -> int:
+    store = Store(_connect(settings))
+    doc = next((d for d in store.documents() if d["doc_id"] == args.document), None)
+    if not doc:
+        raise CommandError(f"There is no document {args.document}. See: oracle-pageindex docs")
+    tree = Tree(Text(doc["title"], style="bold"))
+    branches = {None: tree}
+    for s in store.outline(args.document):
+        if args.depth is None or s["depth"] < args.depth:
+            label = Text.assemble(s["title"], (f"  {s['start_page']}", "dim"))
+            branches[s["section_id"]] = branches[s["parent_id"]].add(label)
+    out.print(tree)
+    return 0
+
+
+def cmd_diff(args, settings: Settings) -> int:
+    rows = Store(_connect(settings)).changes(args.group, args.old, args.new, args.type and args.type.upper())
+    if not rows:
+        raise CommandError(f"No editions {args.old} and {args.new} in group {args.group!r}. See: oracle-pageindex docs")
+    table = Table("entity", "type", str(args.old), str(args.new), "", box=None, header_style="dim")
+    for r in [r for r in rows if r["old_hits"] != r["new_hits"]][: args.limit]:
+        note = "new" if not r["old_hits"] else "gone" if not r["new_hits"] else ""
+        style = {"new": "green", "gone": "red"}.get(note)
+        table.add_row(r["name"], r["type"].lower(), str(r["old_hits"]), str(r["new_hits"]), note, style=style)
+    out.print(table)
+    return 0
+
+
+def cmd_remove(args, settings: Settings) -> int:
+    if not Store(_connect(settings)).delete_document(args.document):
+        raise CommandError(f"There is no document {args.document}. See: oracle-pageindex docs")
+    out.print(f"Removed document {args.document}.")
+    return 0
+
+
+def cmd_serve(args, settings: Settings) -> int:
     import uvicorn
 
-    host = getattr(args, "host", "127.0.0.1")
-    port = getattr(args, "port", 8000)
-    print(f"Starting server on {host}:{port} ...")
-    # Reload watches the source tree and restarts the process; it is a development convenience, and
-    # this command is the documented way to serve the UI. Opt in with ORACLE_PAGEINDEX_RELOAD=1.
-    reload = os.environ.get("ORACLE_PAGEINDEX_RELOAD", "") == "1"
-    uvicorn.run("api.server:app", host=host, port=port, reload=reload)
+    from .server import create_app
+
+    _connect(settings).close()  # fail here, with advice, rather than inside the server
+    err.print(f"Open [bold]http://{args.host}:{args.port}[/]")
+    uvicorn.run(create_app(settings), host=args.host, port=args.port, log_level="warning")
+    return 0
 
 
-# ---------------------------------------------------------------------------
-# Argument parser
-# ---------------------------------------------------------------------------
+# -- wiring ------------------------------------------------------------------------------------
 
-def build_parser():
+
+def _connect(settings: Settings, need_schema: bool = True) -> Database:
+    try:
+        db = Database(settings.oracle_user, settings.oracle_password, settings.oracle_dsn)
+        if need_schema and not db.has_schema():
+            raise CommandError("The database has no schema yet. Run: oracle-pageindex init")
+        return db
+    except oracledb.Error as e:
+        raise CommandError(
+            f"Cannot use Oracle at {settings.oracle_dsn}: {_first_line(e)}\nRun `oracle-pageindex doctor` for help."
+        ) from e
+
+
+def _llm(settings: Settings, cached: bool = False) -> Ollama:
+    home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    return Ollama(
+        settings.ollama_url,
+        settings.model,
+        settings.embed_model,
+        settings.num_ctx,
+        home / "oracle-pageindex" / "replies.db" if cached else None,
+    )
+
+
+def _first_line(e: Exception) -> str:
+    return str(e).splitlines()[0]
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="oracle-pageindex",
-        description="OraclePageIndex -- Oracle AI Database powered document intelligence.",
+        description="Ask questions of PDFs, answered with page citations from an Oracle property graph.",
     )
-    parser.add_argument(
-        "-v", "--verbose",
-        action="store_true",
-        help="Enable debug logging.",
-    )
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("-v", "--verbose", action="store_true", help="log what happens inside")
+    parser.add_argument("--model", help="Ollama model, instead of PAGEINDEX_MODEL")
+    parser.add_argument("--dsn", help="Oracle DSN, instead of ORACLE_DSN")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
-    # Shared optional overrides
-    parser.add_argument(
-        "--model",
-        type=str,
-        default=None,
-        help="Override the Ollama model name (e.g. llama3.1).",
-    )
-    parser.add_argument(
-        "--oracle-dsn",
-        type=str,
-        default=None,
-        help="Override the Oracle DSN (e.g. localhost:1521/FREEPDB1).",
-    )
+    def add(name: str, handler, help: str) -> argparse.ArgumentParser:
+        p = commands.add_parser(name, help=help, description=help)
+        p.set_defaults(handler=handler)
+        return p
 
-    sub = parser.add_subparsers(dest="command", required=True)
+    add("doctor", cmd_doctor, "check the database, the models and the schema")
 
-    # --- init ---
-    sub.add_parser("init", help="Initialize the Oracle database schema.")
+    p = add("init", cmd_init, "create the tables and the property graph")
+    p.add_argument("--reset", action="store_true", help="drop everything first")
+    p.add_argument("--yes", action="store_true", help="do not ask before --reset")
 
-    # --- index ---
-    p_index = sub.add_parser("index", help="Index a PDF document.")
-    p_index.add_argument("file", type=str, help="Path to the PDF file to index.")
-    p_index.add_argument(
-        "--doc-group", type=str, default=None,
-        help="Document group for temporal versioning (e.g. 'apple-10k').",
-    )
-    p_index.add_argument(
-        "--doc-version", type=int, default=1,
-        help="Version number within the document group (default: 1).",
-    )
+    p = add("index", cmd_index, "add PDFs")
+    p.add_argument("files", nargs="+", metavar="PDF")
+    p.add_argument("--group", help="name shared by all editions of this document, e.g. nvidia-10k")
+    p.add_argument("--edition", type=int, help="number of this edition, e.g. 2025")
 
-    # --- query ---
-    p_query = sub.add_parser("query", help="Query the knowledge graph.")
-    p_query.add_argument("question", type=str, help="Natural-language question.")
-    p_query.add_argument(
-        "--session-id", type=int, default=None,
-        help="Continue a conversation session (pass session_id from prior query).",
-    )
+    p = add("ask", cmd_ask, "answer a question, with citations")
+    p.add_argument("question")
+    p.add_argument("--session", help="continue an earlier conversation")
+    p.add_argument("--sql", action="store_true", help="show every query that ran")
+    p.add_argument("--passages", type=int, default=12, help="how many passages the model reads (default 12)")
 
-    # --- enrich ---
-    p_enrich = sub.add_parser("enrich", help="Run the graph enrichment agent.")
-    p_enrich.add_argument(
-        "--dry-run", action="store_true",
-        help="Detect gaps but don't insert new edges.",
-    )
-    p_enrich.add_argument(
-        "--max-candidates", type=int, default=50,
-        help="Maximum co-occurring pairs to examine (default: 50).",
-    )
-    p_enrich.add_argument(
-        "--doc-id", type=int, default=None,
-        help="Only examine pairs from this document.",
-    )
+    add("docs", cmd_docs, "list the documents")
 
-    # --- serve ---
-    p_serve = sub.add_parser("serve", help="Start the FastAPI visualization server.")
-    p_serve.add_argument("--host", type=str, default="127.0.0.1", help="Bind host.")
-    p_serve.add_argument("--port", type=int, default=8000, help="Bind port.")
+    p = add("outline", cmd_outline, "print the section tree of a document")
+    p.add_argument("document", type=int)
+    p.add_argument("--depth", type=int, help="levels to show")
 
+    p = add("diff", cmd_diff, "compare which entities two editions talk about")
+    p.add_argument("group")
+    p.add_argument("old", type=int)
+    p.add_argument("new", type=int)
+    p.add_argument("--type", choices=[t.lower() for t in ENTITY_TYPES], help="only entities of this type")
+    p.add_argument("--limit", type=int, default=30)
+
+    p = add("remove", cmd_remove, "delete a document and what only it mentions")
+    p.add_argument("document", type=int)
+
+    p = add("serve", cmd_serve, "open the reading room in a browser")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
     return parser
 
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
-
-COMMANDS = {
-    "init": cmd_init,
-    "index": cmd_index,
-    "query": cmd_query,
-    "enrich": cmd_enrich,
-    "serve": cmd_serve,
-}
-
-
-def main():
-    parser = build_parser()
-    args = parser.parse_args()
-
-    level = logging.DEBUG if args.verbose else logging.INFO
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     logging.basicConfig(
-        level=level,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(message)s",
+        handlers=[RichHandler(console=err, show_path=False, show_time=False)],
     )
-
-    handler = COMMANDS.get(args.command)
-    if handler is None:
-        parser.print_help()
-        sys.exit(1)
-
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    settings = Settings.from_env()
+    settings.model = args.model or settings.model
+    settings.oracle_dsn = args.dsn or settings.oracle_dsn
     try:
-        handler(args)
+        return args.handler(args, settings)
+    except (CommandError, EmbedModelMismatch, LLMError) as e:
+        err.print(re.sub(r"\[", r"\\[", str(e)), style="red")
+        return 1
     except KeyboardInterrupt:
-        print("\nInterrupted.")
-        sys.exit(130)
-    except Exception as exc:
-        logger.error(f"Command '{args.command}' failed: {exc}", exc_info=args.verbose)
-        sys.exit(1)
+        err.print("Stopped. Finished model calls are cached, so running it again picks up from here.")
+        return 130
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

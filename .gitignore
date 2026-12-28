@@ -10,7 +10,6 @@ build/
 # Virtual environments
 venv/
 .venv/
-env/
 
 # IDE & editor
 .idea/
@@ -43,22 +42,6 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
-# PageIndex legacy
-.ipynb_checkpoints
-files/
-index/
-temp/*
-chroma-collections.parquet
-chroma-embeddings.parquet
-notebook/
-SDK/*
-log/*
-logs/
-parts/*
-json_results/*
-
-# OraclePageIndex
-results/
 
 # Dogfood / QA output
 dogfood-output/
@@ -71,10 +54,6 @@ AGENT_HARNESS_ANNEX.md
 SKILLS_EXECUTION_SUMMARY.md
 
 # Generated documentation
-docs/plans/
-docs/*.md
-!docs/README.md
-!docs/e2e-report.md
 *_FEATURES.md
 *_ENHANCEMENTS.md
 *_REPORT.md
@@ -107,3 +86,6 @@ content/
 .claude/settings.local.json
 .claude/launch.json
 .codex
+
+# Benchmark downloads
+bench/data/

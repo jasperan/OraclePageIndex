@@ -1,126 +1,123 @@
-import oracledb
+"""Oracle connection pool, schema management and a small query tracer."""
+
+from __future__ import annotations
+
 import logging
-from pathlib import Path
+import time
+from array import array
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from importlib.resources import files
+
+import oracledb
 
 logger = logging.getLogger(__name__)
 
+oracledb.defaults.fetch_lobs = False  # CLOB/BLOB columns arrive as str/bytes, without a round trip each
 
-class OracleDB:
-    def __init__(self, user, password, dsn, pool_min=1, pool_max=5):
-        self.user = user
-        self.password = password
-        self.dsn = dsn
-        self.pool_min = pool_min
-        self.pool_max = pool_max
-        self._pool = None
+_TABLES = (
+    "citations",
+    "turns",
+    "relations",
+    "mentions",
+    "aliases",
+    "entities",
+    "passages",
+    "sections",
+    "documents",
+)
 
-    def connect(self):
-        self._pool = oracledb.create_pool(
-            user=self.user,
-            password=self.password,
-            dsn=self.dsn,
-            min=self.pool_min,
-            max=self.pool_max,
-            increment=1,
-        )
-        logger.info(f"Connected to Oracle at {self.dsn}")
-        return self._pool
 
-    def get_connection(self):
-        if self._pool is None:
-            self.connect()
-        return self._pool.acquire()
+@dataclass(slots=True)
+class TracedQuery:
+    purpose: str
+    sql: str
+    binds: dict
+    rows: int
+    ms: float
 
-    def close(self):
-        if self._pool:
-            self._pool.close()
-            self._pool = None
 
-    @staticmethod
-    def _strip_comments(text):
-        """Strip leading SQL comment lines from a text block."""
-        lines = text.split("\n")
-        while lines and lines[0].strip().startswith("--"):
-            lines.pop(0)
-        return "\n".join(lines).strip()
+@dataclass(slots=True)
+class Trace:
+    """Every statement one question ran, so an answer can show its work."""
 
-    def init_schema(self):
-        schema_path = Path(__file__).parent.parent / "setup_schema.sql"
-        if not schema_path.exists():
-            raise FileNotFoundError(f"Schema file not found: {schema_path}")
+    queries: list[TracedQuery] = field(default_factory=list)
 
-        with self.get_connection() as conn:
-            with conn.cursor() as cur:
-                sql_content = schema_path.read_text()
-                # Split on '/' for PL/SQL blocks and ';' for regular statements
-                blocks = sql_content.split("/\n")
-                for block in blocks:
-                    block = self._strip_comments(block)
-                    if not block:
-                        continue
-                    # Handle PL/SQL blocks (BEGIN...END;)
-                    if block.upper().startswith("BEGIN"):
-                        try:
-                            cur.execute(block)
-                        except oracledb.Error as e:
-                            logger.warning(f"PL/SQL block warning: {e}")
-                    else:
-                        # Split regular SQL statements by semicolon
-                        for stmt in block.split(";"):
-                            stmt = self._strip_comments(stmt)
-                            if stmt:
-                                try:
-                                    cur.execute(stmt)
-                                except oracledb.Error as e:
-                                    logger.warning(f"SQL warning: {e}")
+
+class Database:
+    def __init__(self, user: str, password: str, dsn: str, pool_max: int = 8):
+        self._pool = oracledb.create_pool(user=user, password=password, dsn=dsn, min=1, max=pool_max, increment=1)
+
+    def close(self) -> None:
+        self._pool.close(force=True)
+
+    @contextmanager
+    def transaction(self):
+        """A cursor whose work is committed as one unit, or not at all."""
+        with self._pool.acquire() as conn:
+            try:
+                with conn.cursor() as cur:
+                    yield cur
                 conn.commit()
-        logger.info("Schema initialized successfully")
+            except BaseException:
+                conn.rollback()
+                raise
 
-    def execute(self, sql, params=None):
-        with self.get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(sql, params or {})
-                conn.commit()
-                return cur
+    def query(self, sql: str, purpose: str = "", trace: Trace | None = None, /, **binds) -> list[dict]:
+        started = time.perf_counter()
+        with self._pool.acquire() as conn, conn.cursor() as cur:
+            cur.arraysize = cur.prefetchrows = 1000
+            cur.execute(sql, binds)
+            names = [d.name.lower() for d in cur.description]
+            rows = [dict(zip(names, row)) for row in cur]
+        if trace is not None:
+            ms = (time.perf_counter() - started) * 1000
+            shown = {k: f"<vector of {len(v)}>" if isinstance(v, array) else v for k, v in binds.items()}
+            trace.queries.append(TracedQuery(purpose, _dedent(sql), shown, len(rows), round(ms, 1)))
+        return rows
 
-    def execute_returning(self, sql, params=None, returning_col="id"):
-        with self.get_connection() as conn:
-            with conn.cursor() as cur:
-                out_var = cur.var(oracledb.NUMBER)
-                all_params = dict(params or {})
-                all_params[f"out_{returning_col}"] = out_var
-                cur.execute(sql, all_params)
-                conn.commit()
-                return int(out_var.getvalue()[0])
+    # -- schema --------------------------------------------------------------------------------
 
-    @staticmethod
-    def _coerce_value(value):
-        """Convert driver-owned values such as LOBs while the cursor is open."""
-        read = getattr(value, "read", None)
-        if callable(read):
-            return read()
-        return value
+    def create_schema(self) -> None:
+        with self.transaction() as cur:
+            for statement in schema_statements():
+                cur.execute(statement)
 
-    @classmethod
-    def _row_to_dict(cls, columns, row):
-        return {
-            col: cls._coerce_value(value)
-            for col, value in zip(columns, row)
-        }
+    def drop_schema(self) -> None:
+        with self.transaction() as cur:
+            cur.execute("DROP PROPERTY GRAPH IF EXISTS document_graph")
+            for table in _TABLES:
+                cur.execute(f"DROP TABLE IF EXISTS opi_{table} CASCADE CONSTRAINTS PURGE")
 
-    def fetchall(self, sql, params=None):
-        with self.get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(sql, params or {})
-                columns = [col[0].lower() for col in cur.description]
-                return [self._row_to_dict(columns, row) for row in cur.fetchall()]
+    def has_schema(self) -> bool:
+        return bool(self.query("SELECT 1 FROM user_property_graphs WHERE graph_name = 'DOCUMENT_GRAPH'"))
 
-    def fetchone(self, sql, params=None):
-        with self.get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(sql, params or {})
-                row = cur.fetchone()
-                if row:
-                    columns = [col[0].lower() for col in cur.description]
-                    return self._row_to_dict(columns, row)
-                return None
+
+def schema_statements() -> list[str]:
+    """Split schema.sql the way SQL*Plus does: ';' ends SQL, a lone '/' ends PL/SQL."""
+    statements: list[str] = []
+    lines: list[str] = []
+    in_plsql = False
+    for raw in files(__package__).joinpath("schema.sql").read_text("utf-8").splitlines():
+        line = raw if in_plsql else raw.split("--", 1)[0].rstrip()
+        if not lines and not line.strip():
+            continue
+        if not lines and line.strip().upper() in ("BEGIN", "DECLARE"):
+            in_plsql = True
+        if in_plsql and line.strip() == "/":
+            statements.append("\n".join(lines))
+            lines, in_plsql = [], False
+        elif not in_plsql and line.endswith(";"):
+            statements.append("\n".join([*lines, line[:-1]]))
+            lines = []
+        else:
+            lines.append(line)
+    if lines:
+        raise ValueError(f"schema.sql ends inside a statement: {lines[0]!r}")
+    return statements
+
+
+def _dedent(sql: str) -> str:
+    lines = sql.strip("\n").rstrip().splitlines()
+    margin = min((len(line) - len(line.lstrip()) for line in lines if line.strip()), default=0)
+    return "\n".join(line[margin:] for line in lines)
