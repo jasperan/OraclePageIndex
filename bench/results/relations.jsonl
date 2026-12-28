@@ -1,0 +1,100 @@
+{"claim": "NVIDIA Corporation OPERATES_IN Israel", "document": "NVIDIA 2024 10-K", "page": 35, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OWNS Corporate debt securities", "document": "NVIDIA 2026 10-K", "page": 65, "verdict": "right", "note": ""}
+{"claim": "Securities and Exchange Commission REGULATES NVIDIA Corporation", "document": "NVIDIA 2024 10-K", "page": 93, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN China", "document": "NVIDIA 2026 10-K", "page": 76, "verdict": "loose", "note": "Only named as a tax jurisdiction; offices, plants or sales are inferred, not stated"}
+{"claim": "NVIDIA Corporation PRODUCES Blackwell GPUs", "document": "NVIDIA 2026 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "foreign currency forward contracts PART_OF accounting hedges", "document": "NVIDIA 2025 10-K", "page": 71, "verdict": "loose", "note": "Contracts are designated as hedges, not a component; some contracts are explicitly non-designated"}
+{"claim": "NVIDIA Corporation COMPETES_WITH AMD", "document": "NVIDIA 2024 10-K", "page": 9, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Israel", "document": "NVIDIA 2024 10-K", "page": 22, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES A100", "document": "NVIDIA 2024 10-K", "page": 26, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN China", "document": "NVIDIA 2026 10-K", "page": 30, "verdict": "loose", "note": "Only says personal data is transferred from China; presence is inferred"}
+{"claim": "2007 Plan PART_OF NVIDIA Corporation 2007 Equity Incentive Plan", "document": "NVIDIA 2024 10-K", "page": 62, "verdict": "loose", "note": "Same plan under its short name; an alias, not a part"}
+{"claim": "NVIDIA Graphics Holding Company PART_OF NVIDIA Corporation", "document": "NVIDIA 2022 10-K", "page": 138, "verdict": "right", "note": ""}
+{"claim": "Cumulus Networks India LLP PART_OF NVIDIA Corporation", "document": "NVIDIA 2022 10-K", "page": 137, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES GeForce", "document": "NVIDIA 2026 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES DGX", "document": "NVIDIA 2024 10-K", "page": 26, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN United Kingdom", "document": "NVIDIA 2024 10-K", "page": 76, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Application Programming Interfaces", "document": "NVIDIA 2025 10-K", "page": 4, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES GeForce NOW", "document": "NVIDIA 2025 10-K", "page": 8, "verdict": "right", "note": ""}
+{"claim": "423 Component PART_OF Plan", "document": "NVIDIA 2025 10-K", "page": 112, "verdict": "right", "note": ""}
+{"claim": "Cumulus Networks, Inc PART_OF NVIDIA Corporation", "document": "NVIDIA 2022 10-K", "page": 137, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Clara Holoscan", "document": "NVIDIA 2022 10-K", "page": 32, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA AI Enterprise", "document": "NVIDIA 2024 10-K", "page": 6, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Omniverse platform", "document": "NVIDIA 2023 10-K", "page": 36, "verdict": "right", "note": ""}
+{"claim": "LHR GeForce GPUs PART_OF GeForce", "document": "NVIDIA 2022 10-K", "page": 30, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Modulus", "document": "NVIDIA 2022 10-K", "page": 32, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation USES GPU-accelerated computing", "document": "NVIDIA 2024 10-K", "page": 11, "verdict": "wrong", "note": "Passage describes efficiency of GPU computing and NVIDIA's products, not NVIDIA using it"}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA DRIVE", "document": "NVIDIA 2026 10-K", "page": 14, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES RTX-class GPUs", "document": "NVIDIA 2026 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES A100", "document": "NVIDIA 2025 10-K", "page": 27, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation SUPPLIES OEMs", "document": "NVIDIA 2025 10-K", "page": 24, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES SDKs", "document": "NVIDIA 2022 10-K", "page": 6, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA DGX Cloud", "document": "NVIDIA 2024 10-K", "page": 17, "verdict": "right", "note": ""}
+{"claim": "Performance Cash Award BASED_ON Performance Period", "document": "NVIDIA 2023 10-K", "page": 105, "verdict": "loose", "note": "Payment depends on goals met during the period; award is not derived from it"}
+{"claim": "NVIDIA Corporation PRODUCES CUDA-X collection", "document": "NVIDIA 2024 10-K", "page": 6, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Taiwan", "document": "NVIDIA 2025 10-K", "page": 77, "verdict": "loose", "note": "Only named as a tax jurisdiction; offices, plants or sales are inferred, not stated"}
+{"claim": "Securities Act REGULATES NVIDIA Corporation", "document": "NVIDIA 2025 10-K", "page": 108, "verdict": "loose", "note": "A statute, not an authority; passage only cites a prospectus-information rule under it"}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA Omniverse", "document": "NVIDIA 2025 10-K", "page": 6, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Omniverse", "document": "NVIDIA 2025 10-K", "page": 8, "verdict": "right", "note": ""}
+{"claim": "Work in-process PART_OF Inventories", "document": "NVIDIA 2022 10-K", "page": 68, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES AI", "document": "NVIDIA 2025 10-K", "page": 29, "verdict": "loose", "note": "AI is a general technology; passage says NVIDIA offers AI applications and capabilities"}
+{"claim": "NVIDIA Corporation PRODUCES CUDA", "document": "NVIDIA 2022 10-K", "page": 3, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Israel", "document": "NVIDIA 2026 10-K", "page": 21, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation COMPETES_WITH Alibaba Group", "document": "NVIDIA 2024 10-K", "page": 9, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Asia", "document": "NVIDIA 2022 10-K", "page": 27, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN United States", "document": "NVIDIA 2022 10-K", "page": 34, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES GeForce GPUs", "document": "NVIDIA 2022 10-K", "page": 5, "verdict": "right", "note": ""}
+{"claim": "Data Center systems USES NVLink switch", "document": "NVIDIA 2026 10-K", "page": 6, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN EMEA", "document": "NVIDIA 2026 10-K", "page": 25, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN United States", "document": "NVIDIA 2023 10-K", "page": 33, "verdict": "right", "note": ""}
+{"claim": "DRIVE Software platform PART_OF DRIVE Hyperion", "document": "NVIDIA 2022 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES GPUs", "document": "NVIDIA 2022 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "Restricted Stock Unit Award PART_OF Amended and Restated 2007 Equity Incentive Plan", "document": "NVIDIA 2025 10-K", "page": 101, "verdict": "loose", "note": "Award is granted pursuant to the plan, not a component of it"}
+{"claim": "NVIDIA Corporation PRODUCES Omniverse", "document": "NVIDIA 2024 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "Colette M. Kress LEADS NVIDIA Corporation", "document": "NVIDIA 2023 10-K", "page": 167, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES GeForce GPUs", "document": "NVIDIA 2024 10-K", "page": 78, "verdict": "right", "note": ""}
+{"claim": "non-marketable equity securities PART_OF Consolidated Balance Sheets", "document": "NVIDIA 2024 10-K", "page": 67, "verdict": "loose", "note": "Securities are recorded on the balance sheet; an accounting location, not a component"}
+{"claim": "NVIDIA Corporation OPERATES_IN United States", "document": "NVIDIA 2026 10-K", "page": 76, "verdict": "loose", "note": "Only named as a tax jurisdiction; offices, plants or sales are inferred, not stated"}
+{"claim": "NVIDIA International, Inc. PART_OF NVIDIA Corporation", "document": "NVIDIA 2022 10-K", "page": 138, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Clara", "document": "NVIDIA 2024 10-K", "page": 4, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Israel", "document": "NVIDIA 2023 10-K", "page": 24, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Israel", "document": "NVIDIA 2025 10-K", "page": 38, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES AI cloud service", "document": "NVIDIA 2023 10-K", "page": 19, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA DGX Cloud", "document": "NVIDIA 2024 10-K", "page": 36, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN California", "document": "NVIDIA 2022 10-K", "page": 30, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Europe", "document": "NVIDIA 2025 10-K", "page": 31, "verdict": "wrong", "note": "Only a possible future increase in European data processing; no offices or sales stated"}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA Ampere architecture", "document": "NVIDIA 2022 10-K", "page": 36, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN United States", "document": "NVIDIA 2024 10-K", "page": 37, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Taiwan", "document": "NVIDIA 2025 10-K", "page": 79, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Data Center accelerated computing platform", "document": "NVIDIA 2023 10-K", "page": 5, "verdict": "right", "note": ""}
+{"claim": "Option BASED_ON Continuous Service", "document": "NVIDIA 2023 10-K", "page": 102, "verdict": "wrong", "note": "Only says death ending service accelerates vesting; option not derived from service"}
+{"claim": "NVIDIA Corporation PRODUCES GeForce RTX 4060", "document": "NVIDIA 2024 10-K", "page": 36, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN United States", "document": "NVIDIA 2026 10-K", "page": 45, "verdict": "wrong", "note": "Passage is about the US dollar as currency, not operations in the country"}
+{"claim": "NVIDIA Corporation OPERATES_IN India", "document": "NVIDIA 2022 10-K", "page": 76, "verdict": "loose", "note": "Only named as a tax jurisdiction; offices, plants or sales are inferred, not stated"}
+{"claim": "NVIDIA Corporation PRODUCES DGX Cloud", "document": "NVIDIA 2025 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN China", "document": "NVIDIA 2023 10-K", "page": 20, "verdict": "right", "note": ""}
+{"claim": "Taiwan Semiconductor Manufacturing Company Limited SUPPLIES NVIDIA Corporation", "document": "NVIDIA 2023 10-K", "page": 10, "verdict": "right", "note": ""}
+{"claim": "Restricted Stock Units PART_OF Restricted Stock Unit Award", "document": "NVIDIA 2025 10-K", "page": 101, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA AI Enterprise", "document": "NVIDIA 2023 10-K", "page": 5, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES A800", "document": "NVIDIA 2024 10-K", "page": 10, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA DGX Cloud", "document": "NVIDIA 2023 10-K", "page": 36, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES H20", "document": "NVIDIA 2026 10-K", "page": 41, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Santa Clara, California", "document": "NVIDIA 2022 10-K", "page": 5, "verdict": "right", "note": ""}
+{"claim": "Jen-Hsun Huang LEADS NVIDIA Corporation", "document": "NVIDIA 2024 10-K", "page": 88, "verdict": "right", "note": ""}
+{"claim": "customer relationships PART_OF intangible assets", "document": "NVIDIA 2025 10-K", "page": 61, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation ACQUIRED Mellanox", "document": "NVIDIA 2022 10-K", "page": 36, "verdict": "right", "note": ""}
+{"claim": "Stock Awards BASED_ON Stock Award Agreement", "document": "NVIDIA 2023 10-K", "page": 110, "verdict": "loose", "note": "Agreement may set overriding terms for awards; awards are not said to derive from it"}
+{"claim": "NVIDIA Corporation PRODUCES AI software products", "document": "NVIDIA 2026 10-K", "page": 18, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Omniverse", "document": "NVIDIA 2026 10-K", "page": 4, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES system-on-chips (SOCs)", "document": "NVIDIA 2023 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "capital loss carryforwards PART_OF valuation allowance", "document": "NVIDIA 2023 10-K", "page": 61, "verdict": "wrong", "note": "Allowance is recorded against these tax assets; they are not part of it"}
+{"claim": "NVIDIA Corporation PRODUCES CMP", "document": "NVIDIA 2022 10-K", "page": 30, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES CUDA", "document": "NVIDIA 2022 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES Omniverse", "document": "NVIDIA 2026 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES NVIDIA accelerated computing platform", "document": "NVIDIA 2025 10-K", "page": 7, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Delaware", "document": "NVIDIA 2022 10-K", "page": 30, "verdict": "wrong", "note": "Only reincorporated in Delaware; no offices, plants or sales there"}
+{"claim": "NVIDIA Corporation PRODUCES GeForce NOW", "document": "NVIDIA 2023 10-K", "page": 84, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation PRODUCES CUDA", "document": "NVIDIA 2023 10-K", "page": 8, "verdict": "right", "note": ""}
+{"claim": "NVIDIA Corporation OPERATES_IN Israel", "document": "NVIDIA 2022 10-K", "page": 26, "verdict": "loose", "note": "Only a tax audit in Israel; offices, plants or sales are inferred, not stated"}
+{"claim": "NVIDIA Corporation OPERATES_IN Taiwan", "document": "NVIDIA 2024 10-K", "page": 77, "verdict": "loose", "note": "Only named as a tax jurisdiction; offices, plants or sales are inferred, not stated"}
+{"claim": "Hopper architecture USES Transformer Engine", "document": "NVIDIA 2023 10-K", "page": 6, "verdict": "right", "note": ""}
