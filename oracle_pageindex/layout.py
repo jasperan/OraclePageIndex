@@ -45,11 +45,22 @@ class _Fragment:
     italic: bool
 
 
-def read_rows(doc: pymupdf.Document) -> list[Row]:
-    """Rows of the whole document in reading order, without running headers and page numbers."""
+@dataclass(slots=True)
+class Layout:
+    rows: list[Row]  # in reading order, without running headers and page numbers
+    labels: list[str]  # the page number printed on each page, "" where there is none
+    unread: list[int]  # pages that show something but have no text layer
+
+
+def read_layout(doc: pymupdf.Document) -> Layout:
     pages = [_page_rows(page) for page in doc]
     running = _running_lines(pages, [page.rect.height for page in doc])
-    return [row for rows in pages for row in rows if id(row) not in running]
+    unread = [
+        n for n, rows in enumerate(pages, 1) if not rows and (doc[n - 1].get_images() or doc[n - 1].get_drawings())
+    ]
+    rows = [row for rows in pages for row in rows if id(row) not in running]
+    _mark_hyphenation(rows)
+    return Layout(rows, _printed_numbers(pages, running), unread)
 
 
 def _page_rows(page: pymupdf.Page) -> list[Row]:
@@ -63,9 +74,11 @@ def _page_rows(page: pymupdf.Page) -> list[Row]:
 
 
 def _fragments(page: pymupdf.Page):
+    turn = page.rotation_matrix  # a landscape table may be stored sideways and shown upright
     for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]:
         for line in block.get("lines", ()):
-            if abs(line["dir"][1]) > 0.1:  # rotated margin text, e.g. the arXiv stamp
+            x, y = line["dir"]
+            if x * turn.a + y * turn.c < 0.9:  # shown at an angle: margin text such as the arXiv stamp
                 continue
             text = "".join(span["text"] for span in line["spans"]).translate(_SERIF_JUNK)
             if not text.strip():
@@ -77,7 +90,7 @@ def _fragments(page: pymupdf.Page):
                 italic = bool(span["flags"] & 2) or "ital" in font or "obli" in font
                 weight[round(span["size"] * 2) / 2, bold, italic] += len(span["text"].strip())
             (size, bold, italic), _ = weight.most_common(1)[0]
-            yield _Fragment(text.strip(), tuple(line["bbox"]), size, bold, italic)
+            yield _Fragment(text.strip(), tuple(pymupdf.Rect(line["bbox"]) * turn), size, bold, italic)
 
 
 def _columns(fragments: list[_Fragment], width: float) -> list[list[_Fragment]]:
@@ -143,18 +156,73 @@ def _is_number(text: str) -> bool:
 
 
 def _running_lines(pages: list[list[Row]], heights: list[float]) -> set[int]:
-    """Identify headers, footers and page numbers: margin text that repeats across pages."""
+    """Identify headers, footers and page numbers: lines at the edge of the text that repeat across pages.
+
+    The edge of the text, not of the paper: on a half-empty page the footer may sit in the middle.
+    """
     seen: Counter[str] = Counter()
-    margin: list[tuple[str, Row]] = []
+    edges: list[tuple[str, Row]] = []
     numbers: set[int] = set()
     for rows, height in zip(pages, heights):
-        numbers |= {id(row) for row in (rows[:1] + rows[-1:]) if re.fullmatch(r"[-–\s]*\d{1,4}[-–\s]*", row.text)}
+        down = sorted(rows, key=lambda row: row.box[1])
+        numbers |= {id(row) for row in (down[:1] + down[-1:]) if re.fullmatch(r"[-–\s]*\d{1,4}[-–\s]*", row.text)}
         keys = set()
-        for row in rows:
-            if row.box[3] < height * 0.09 or row.box[1] > height * 0.91:
+        header, footer = _before_gap(down), _before_gap(down[::-1])
+        if len(header) + len(footer) >= len(down):  # nothing left in between, so this is the text of a short page
+            header = []
+        detached = {id(row) for row in (*header, *footer)}
+        for row in down:
+            if id(row) in detached or row.box[3] < height * 0.09 or row.box[1] > height * 0.91:
                 key = re.sub(r"\d+|\b[ivxl]+\b", "#", row.text.lower())
-                margin.append((key, row))
+                edges.append((key, row))
                 keys.add(key)
         seen.update(keys)
     enough = max(3, 0.15 * len(pages))
-    return numbers | {id(row) for key, row in margin if seen[key] >= enough or key.strip(" -–|") == "#"}
+    return numbers | {id(row) for key, row in edges if seen[key] >= enough or key.strip(" -–|") == "#"}
+
+
+def _before_gap(rows: list[Row]) -> list[Row]:
+    """The first rows of a page, up to three, if a gap sets them apart from the rest."""
+    for n, (row, following) in enumerate(zip(rows[:3], rows[1:4]), 1):
+        gap = max(following.box[1] - row.box[3], row.box[1] - following.box[3])
+        if gap > row.height:
+            return rows[:n]
+    return []
+
+
+def _printed_numbers(pages: list[list[Row]], running: set[int]) -> list[str]:
+    """Page numbers as printed, trusted where they run in step with the pages of the file."""
+    found = [
+        {int(n) for row in rows if id(row) in running for n in re.findall(r"(?<![\d.,])\d{1,4}(?![\d.,])", row.text)}
+        for rows in pages
+    ]
+    offsets = Counter(number - page for page, numbers in enumerate(found, 1) for number in numbers)
+    if not offsets:
+        return [""] * len(pages)
+    offset, votes = offsets.most_common(1)[0]
+    if votes < max(3, 0.3 * len(pages)):
+        return [""] * len(pages)
+    return [str(page + offset) if page + offset in numbers else "" for page, numbers in enumerate(found, 1)]
+
+
+def _mark_hyphenation(rows: list[Row]) -> None:
+    """Turn a hyphen that only breaks a word at the end of a line into a soft one, which is dropped later.
+
+    "third-" + "party" keeps its hyphen, "repre-" + "sentation" does not. The rest of the document decides.
+    """
+    words: set[str] = set()
+    broken = False
+    for row in rows:
+        found = re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", row.text.lower())
+        words.update(found[broken : len(found) - row.text.endswith("-")])  # halves of a broken word are not words
+        broken = row.text.endswith("-")
+    parts = {part for word in words for part in word.split("-")}
+    for row, below in zip(rows, rows[1:]):
+        a, b = re.search(r"([^\W\d_]+)-$", row.text), re.match(r"[^\W\d_]+", below.text)
+        if not a or not b or not b[0].islower():
+            continue
+        first, second = a[1].lower(), b[0]
+        if f"{first}-{second}" in words:
+            continue
+        if first + second in words or first not in parts or second not in parts:
+            row.text = row.text[:-1] + "\u00ad"

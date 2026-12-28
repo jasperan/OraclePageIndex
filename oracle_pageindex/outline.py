@@ -10,10 +10,11 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import reduce
 
 import pymupdf
 
-from .layout import Box, Row, read_rows
+from .layout import Box, Row, read_layout
 
 PASSAGE_CHARS = 1400
 _MAX_TITLE = 320  # risk factors are titled with whole sentences
@@ -61,6 +62,8 @@ class Outline:
     sections: list[Section]
     page_count: int
     source: str  # "bookmarks", "typography" or "pages"
+    labels: list[str]  # the page number printed on each page, "" where there is none
+    unread: list[int]  # pages without a text layer
 
     def headings(self, title: str) -> list[str]:
         """The path to each section, such as ``Annual report > Item 7 > Gross margin``."""
@@ -80,7 +83,8 @@ class _Heading:
 
 
 def read_outline(doc: pymupdf.Document) -> Outline:
-    rows = read_rows(doc)
+    layout = read_layout(doc)
+    rows = layout.rows
     if not rows:
         raise ValueError("No text layer found. Scanned PDFs need OCR first (try `ocrmypdf in.pdf out.pdf`).")
 
@@ -99,7 +103,7 @@ def read_outline(doc: pymupdf.Document) -> Outline:
             passage.boxes = [
                 (round(a / w, 4), round(b / h, 4), round(c / w, 4), round(d / h, 4)) for a, b, c, d in passage.boxes
             ]
-    return Outline(sections, doc.page_count, source)
+    return Outline(sections, doc.page_count, source, layout.labels, layout.unread)
 
 
 # -- headings ----------------------------------------------------------------------------------
@@ -150,7 +154,7 @@ def _from_typography(rows: list[Row], page_count: int) -> list[_Heading]:
         end = i + 1
         while end < len(rows) and _continues(rows[end - 1], rows[end], body_size, body_bold):
             end += 1
-        title = " ".join(r.text.replace(" | ", " ") for r in rows[i:end])
+        title = reduce(_flow, (r.text.replace(" | ", " ") for r in rows[i:end]))
         numbered = _numbered(title)
         in_table = end < len(rows) and rows[end].page == row.page and rows[end].cells >= 3
         if len(title) <= _MAX_TITLE and not _NOT_HEADING.search(title) and (numbered or not in_table):
@@ -239,13 +243,13 @@ def _squash(text: str) -> str:
 
 
 def _build_sections(rows: list[Row], headings: list[_Heading], page_count: int) -> list[Section]:
+    headings = _fold_empty(headings, rows)
     if not headings:
         by_page: dict[int, list[Row]] = {}
         for row in rows:
             by_page.setdefault(row.page, []).append(row)
         return [Section(f"Page {p}", 0, p, p, None, _passages(r)) for p, r in by_page.items()]
 
-    headings = _fold_empty(headings, rows)
     sections: list[Section] = []
     if headings[0].at > 0:
         front = rows[: headings[0].at]
@@ -366,11 +370,16 @@ def _text(rows: list[Row]) -> str:
         paragraph = row.box[1] - prev.box[3] > 0.55 * prev.height or row.box[1] < prev.box[1]
         if row.cells > 1 or prev.cells > 1 or paragraph:
             out += "\n" + row.text
-        elif out.endswith("-") and row.text[:1].islower():
-            out = out[:-1] + row.text
         else:
-            out += " " + row.text
+            out = _flow(out, row.text)
     return out
+
+
+def _flow(text: str, line: str) -> str:
+    """Continue a text with its next line."""
+    if text.endswith("\u00ad"):  # the word was only broken to fit
+        return text[:-1] + line
+    return text + ("" if text.endswith("-") and line[:1].islower() else " ") + line
 
 
 def _boxes(rows: list[Row]) -> list[Box]:

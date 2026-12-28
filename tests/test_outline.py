@@ -137,3 +137,45 @@ def test_every_piece_of_a_long_table_keeps_its_unit_and_years(pdf, prose):
         assert passage.text.startswith("(In millions)\nJan 29, 2023 | Jan 30, 2022\n")
         assert passage.text.count("In millions") == 1
     assert "In millions" not in read_outline(pdf.build()).sections[-1].passages[0].text
+
+
+def test_a_footer_right_below_a_short_text_is_still_a_footer(pdf, prose):
+    for n in range(1, 7):
+        if n > 1:
+            pdf.new_page()
+        pdf.line(f"{prose} {n}").line(prose[::-1])
+        pdf.line(f"Acme Inc. | 2024 Annual Report | {n + 4}", 8, gap=60)
+    outline = read_outline(pdf.build())
+    texts = [p.text for s in outline.sections for p in s.passages]
+    assert len(texts) == 6 and not any("Annual Report" in t for t in texts)
+    assert outline.labels == ["5", "6", "7", "8", "9", "10"]
+
+
+def test_hyphens_at_line_ends(pdf):
+    pdf.line("We rely on third-").line("party suppliers for a repre-").line("sentation of our long-").line(
+        "term plans."
+    )
+    pdf.line("Any third party plans a long term.", gap=30)
+    [passage] = [p for s in read_outline(pdf.build()).sections for p in s.passages]
+    assert "third-party suppliers for a representation of our long-term plans" in passage.text
+
+
+def test_a_page_stored_sideways_is_read_as_it_is_shown(pdf, prose):
+    pdf.line(prose)
+    doc = pdf.build()
+    page = doc.new_page()
+    page.insert_text((100, 700), "Rotor sales by region", rotate=90)
+    page.set_rotation(90)
+    outline = read_outline(doc)
+    [passage] = [p for s in outline.sections for p in s.passages if p.page == 2]
+    assert passage.text == "Rotor sales by region"
+    [[x0, y0, x1, y1]] = passage.boxes
+    assert x1 - x0 > y1 - y0  # upright, in the coordinates of the page as shown
+
+
+def test_pages_without_a_text_layer_are_reported(pdf, prose):
+    pdf.line(prose)
+    doc = pdf.build()
+    doc.new_page().draw_rect((50, 50, 300, 300), fill=(0, 0, 0))  # a scan
+    doc.new_page()  # blank
+    assert read_outline(doc).unread == [2]
