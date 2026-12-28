@@ -11,11 +11,12 @@ Oracle AI Database and a local model.
 It is for people who have to be able to prove an answer: analysts, auditors, lawyers, researchers.
 
 - **Compared with plain RAG**, a citation is a highlighted passage on the original page, not a chunk of text. Figures
-  that the cited passages do not print are flagged. In
-  [our benchmark](#does-it-work) it gave 81% complete answers, plain RAG 71%.
-- **Compared with [PageIndex](https://github.com/VectifyAI/PageIndex)**, where a model builds a table of contents and
-  then reasons over it, the table of contents is read from the PDF's layout, search does not depend on it alone, and
-  nothing is sent to an API.
+  that the cited passages do not print are flagged. In two runs of [our benchmark](#does-it-work), 81% and 87% of the
+  answers were complete and correct, against 71% for plain RAG.
+- **Compared with [PageIndex](https://github.com/VectifyAI/PageIndex)**, which it grew out of: there, a model finds its
+  way through a tree of sections, one of the four ways to search here. The others are words, meaning and names, and
+  everything is kept in a database you can query. PageIndex reads images too, with its cloud service. The two were not
+  measured against each other.
 - **Compared with a chat window**, everything ends up in a database. Documents, passages, companies, products and their
   relations are one property graph that you can query in SQL, and successive editions of a document can be compared.
 
@@ -43,7 +44,7 @@ You need [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral
 git clone https://github.com/jasperan/OraclePageIndex.git && cd OraclePageIndex
 ollama pull gemma4:12b && ollama pull embeddinggemma
 
-docker compose up -d --wait         # Oracle AI Database 26ai Free, with a ready-made user
+docker compose up -d --wait         # Oracle AI Database 26ai Free (2.7 GB), with a ready-made user
 uv sync && source .venv/bin/activate
 oracle-pageindex init               # tables and property graph
 oracle-pageindex doctor             # checks every part and says how to fix what is missing
@@ -69,11 +70,11 @@ them, recovered from type size, weight and numbering. That takes about a second 
 gives the same tree. Passages follow the outline and never cross a page, so each has a place on paper that a citation
 can point to. A table that is cut in two keeps its unit and its years in both halves.
 
-**The model proposes, the text decides.** An entity is kept only if its name is printed in the document, and it is
-linked wherever any of its spellings is printed, in every document. A relation is kept only if its types make sense,
-both ends occur in one passage, and a second reading of that passage confirms it. The passage stays attached to the
-relation as evidence. Of 100 random relations from five annual reports, an
-independent judge found 79 right, 15 roughly right and 6 wrong.
+**The model proposes, the text decides.** An entity is kept only if its name is printed in the document, and it is then
+linked wherever one of its spellings is printed, in every document. (A single word inside a longer name does not count:
+"Mac Studio" is not a "Mac".) A relation is kept only if its types make sense, both ends occur in one passage, and a
+second reading of that passage confirms it. The passage stays attached to the relation as evidence.
+Of 100 random relations from five annual reports, Claude Opus judged 77 right, 19 loosely right and 4 wrong.
 
 **One question, four searches, one database.** Oracle Text finds the words, AI Vector Search the meaning, SQL/PGQ the
 connections; for overview questions the model also opens sections from the table of contents. The rankings are fused.
@@ -88,7 +89,7 @@ away.
 ![The property graph: documents contain sections, sections have passages, passages mention entities, entities relate to each other, and conversation turns cite passages.](docs/diagrams/graph-model.svg)
 
 `document_graph` is a [SQL property graph](https://docs.oracle.com/en/database/oracle/property-graph/), so anything
-that speaks SQL can walk it. Which manufacturing partners does NVIDIA name in its annual reports of 2022 to 2026?
+that speaks SQL can walk it. Which organizations does NVIDIA name under "Manufacturing" in its reports of 2022 to 2026?
 
 ```sql
 SELECT company, LISTAGG(DISTINCT edition, ', ') WITHIN GROUP (ORDER BY edition) AS reports
@@ -100,8 +101,9 @@ FROM GRAPH_TABLE (document_graph
 GROUP BY company;
 ```
 
-It returns 20 names. Eight are in every report, among them TSMC, Samsung, Hon Hai and Micron. The other twelve, such as
-Amkor, BYD, Flex and Jabil, are in the reports of 2022 and 2023 only: since then, NVIDIA no longer says who they are.
+Seven companies are in every report, among them TSMC, Samsung, Hon Hai and Micron. Twelve others, such as Amkor, BYD,
+Flex and Jabil, are in the reports of 2022 and 2023 only: since then, NVIDIA no longer says who they are. (The query
+finds every organization the section names, so it also returns the ISO, whose standards the suppliers meet.)
 
 The [SQL tour](docs/sql-tour.md) has more, all with real output: walking the outline to any depth, what is new in the
 latest edition, and graph and vector search in a single statement.
@@ -113,12 +115,12 @@ Give successive editions of a document a shared name, and the graph links them:
 ```console
 $ oracle-pageindex index nvidia-2026.pdf --group nvidia-10k --edition 2026
 $ oracle-pageindex diff nvidia-10k 2024 2026 --type product
- entity            type     2024  2026
- H20               product  0     24    new
- H200              product  0     11    new
- A100              product  15    8
- H100              product  15    8
- NVIDIA DGX Cloud  product  7     0     gone
+ entity     type     2024  2026
+ H20        product  0     24    new
+ DGX Cloud  product  11    0     gone
+ H200       product  0     11    new
+ A100       product  15    8
+ H100       product  15    8
 ```
 
 The numbers are mentions. In the reading room, each name has a page that shows where every edition mentions it.
@@ -126,18 +128,21 @@ The numbers are mentions. In the reading room, each name has a page that shows w
 ## Does it work?
 
 Measured on PageIndex's 63 questions about five NVIDIA annual reports (631 pages), with a 12B model on one GPU. Two
-independent judges graded every answer without knowing which system wrote it. They agreed on all 189 verdicts.
+separate runs of Claude Opus graded every answer without knowing which system wrote it. They agreed on all 189
+verdicts.
 
 | | figures found | complete, correct answers | seconds per answer |
 |---|---:|---:|---:|
 | Plain RAG: fixed windows, vector search | 87% | 71% | 10 |
-| Vector search over OraclePageIndex passages | 90% | 76% | 9 |
-| **OraclePageIndex** | **92%** | **81%** | 15 |
+| Vector search over OraclePageIndex passages | 90% | 78% | 10 |
+| **OraclePageIndex** | **92%** | **87%** | 16 |
 
-The step from 71% to 81% is 9 questions better and 3 worse, with a 95% interval of 0 to 21 points. For the figures found,
-the difference is within noise. The biggest gain is on questions that need several facts from one report (50% to 88%), the
-smallest on single facts, where plain RAG is slightly ahead (94% to 88%). The design was adjusted on these same
-questions, so expect less elsewhere.
+Against plain RAG, that is 12 questions better and 2 worse; the 95% interval of the gain is 5 to 27 points. A first run
+of nearly the same code gave 71%, 76% and 81%, because a model on a busy GPU does not write the same text twice. So
+the gain is somewhere around 10 to 16 points. For the figures found, the difference is within noise.
+
+The biggest gain is on questions that need several facts from one report (50% to 88%). On single facts, plain RAG is as
+good (94% to 88%, one question). The design was adjusted on these same questions, so expect less elsewhere.
 
 [bench/](bench/README.md) has every answer, the method and its weaknesses.
 
@@ -159,9 +164,11 @@ Settings come from the environment or a `.env` file; [.env.example](.env.example
 
 - **Scanned pages** have no text layer. They are reported and skipped; run `ocrmypdf` on the file first.
 - **Charts and images** are not read, only text and tables.
-- **Relations are incomplete.** Every name the graph knows is linked wherever it is printed, but a relation is only there if a
-  small model noticed it. The graph has NVIDIA's competitors from three of the five reports, though all five name some.
+- **Relations are incomplete.** A name the graph knows is linked by matching, but a relation is only there if a small
+  model noticed it. The graph has NVIDIA's competitors from three of the five reports, though all five name some.
   Compare editions by mentions, and open the evidence before relying on a relation.
+- **An answer is written from 12 passages.** A question that compares long lists from several reports can miss part of
+  them. Ask about one report at a time, or raise it with `ask --passages 24`.
 - **Languages:** tested on English. Other languages written with spaces should work with a model that reads them; the
   text search has no dictionary for Chinese or Japanese.
 - **There is no login.** The server listens on localhost and answers only to local host names. To share it, put a proxy

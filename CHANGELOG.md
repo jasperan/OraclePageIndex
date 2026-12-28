@@ -7,7 +7,7 @@ A rewrite. Libraries indexed with 0.2.0 have to be indexed again; the old tables
 ### Added
 
 - Outlines from the PDF's bookmarks or typography, without a model. Apple's 121-page 10-K goes from 121 flat "Page N"
-  sections to 267 nested ones.
+  sections to 288 nested ones.
 - Citations as rectangles on the page, shown over the original in the new reading room.
 - One property graph, `document_graph`, over documents, sections, passages, entities and conversations.
 - Search by words (Oracle Text) and by meaning (AI Vector Search) next to the graph and the outline.
@@ -28,7 +28,7 @@ A rewrite. Libraries indexed with 0.2.0 have to be indexed again; the old tables
 - The vendored OpenAI-based PageIndex code, its cookbooks and tutorials. Use
   [the original](https://github.com/VectifyAI/PageIndex) for those.
 - The Cytoscape front end and the separate `api/` package. `oracle-pageindex serve` replaces both.
-- `install.sh`. The quick start is five commands.
+- `install.sh`. The quick start takes its place.
 
 ## 0.2.0 and earlier
 

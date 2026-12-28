@@ -78,11 +78,11 @@ FETCH FIRST 8 ROWS ONLY;
 |---|---|---:|
 | H20 | product | 24 |
 | GB300 | product | 4 |
-| agentic AI | technology | 3 |
 | Blackwell GPUs | product | 2 |
 | Data Center accelerated computing and networking platforms | product | 2 |
 | GB200 NVL72 | product | 2 |
 | Hopper HGX systems | product | 2 |
+| Rubin platform | technology | 2 |
 | Blackwell Ultra platforms | technology | 1 |
 
 ## What appears together with export controls?
@@ -106,14 +106,14 @@ FETCH FIRST 8 ROWS ONLY;
 | USG | organization | 23 |
 | United States | location | 22 |
 | AI | technology | 17 |
-| Data Center | concept | 10 |
+| Data Center | concept | 14 |
 | Europe | location | 10 |
 | GPUs | technology | 10 |
-| Middle East | location | 8 |
+| AI Diffusion | event | 8 |
 
-## Which manufacturing partners does each report name?
+## Which organizations does each report name under Manufacturing?
 
-Mentions are complete: a name is linked wherever it is printed. That makes them the right edge for comparing editions, while a relation is only there if the model noticed it.
+A name is linked wherever it is printed, by matching. That makes mentions the right edge for comparing editions, while a relation is only there if the model noticed it.
 
 ```sql
 WITH partners AS (
@@ -135,7 +135,7 @@ ORDER BY reports DESC;
 | 2022, 2023, 2024, 2025, 2026 | 8 | Fabrinet; Hon Hai Precision Industry Co.; International Organization for Standardization; Micron Technology; SK Hynix; Samsung Electronics Co. Ltd; Taiwan Semiconductor Manufacturing Company Limited; Wistron Corporation |
 | 2022, 2023 | 12 | Advantest America Inc.; Amkor Technology; BYD Auto Co. Ltd.; Flex Ltd.; Ibiden Co. Ltd.; Jabil Inc.; King Yuan Electronics Co., Ltd.; Kinsus Interconnect Technology Corporation; Omni Logistics, LLC; Siliconware Precision Industries Company Ltd.; Unimicron Technology Corporation; Universal Scientific Industrial Co., Ltd. |
 
-After fiscal 2023, the report stopped naming twelve of them.
+After fiscal 2023, the report stopped naming twelve suppliers. (The ISO is there for its standards.)
 
 ## Who does NVIDIA say it competes with?
 
