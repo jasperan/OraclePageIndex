@@ -1,15 +1,40 @@
-name: ci
+name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run pytest
+      - name: The wheel contains the schema and the web page
+        run: |
+          uv build --wheel
+          unzip -l dist/*.whl | tee files.txt
+          grep -q oracle_pageindex/schema.sql files.txt
+          grep -q oracle_pageindex/web/index.html files.txt
+
+  oracle:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --frozen --extra dev
-      # Mocked suite only: the live-Oracle tests in test_graph_integration.py skip without ORACLE_GRAPH_INTEGRATION=1.
-      - run: uv run --frozen --extra dev pytest tests/ -q
+      - run: docker compose up -d --wait
+      - run: uv run pytest -m integration
+        env:
+          ORACLE_TEST_DSN: localhost:1521/FREEPDB1

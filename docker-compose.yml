@@ -1,20 +1,20 @@
-version: "3.8"
-
 services:
-  oracle-db:
+  oracle:
     image: container-registry.oracle.com/database/free:latest-lite
     environment:
-      ORACLE_PWD: ${ORACLE_PWD:?Set ORACLE_PWD to a unique database password}
+      ORACLE_PWD: ${ORACLE_PWD:-PageIndex_26ai}  # SYS password; the port is only bound to localhost
     ports:
-      - "127.0.0.1:1521:1521"
+      - "127.0.0.1:${ORACLE_PORT:-1521}:1521"
     volumes:
       - oracle-data:/opt/oracle/oradata
+      - ./docker/startup:/opt/oracle/scripts/startup:ro  # creates the pageindex user
     healthcheck:
-      test: ["CMD", "sqlplus", "-L", "sys/${ORACLE_PWD:?Set ORACLE_PWD}@//localhost:1521/FREEPDB1 as sysdba", "@/dev/null"]
-      interval: 30s
+      # Healthy means "the app can log in", not just "the listener is up".
+      test: ["CMD-SHELL", "sqlplus -L -s pageindex/pageindex@//localhost:1521/FREEPDB1 </dev/null"]
+      interval: 5s
       timeout: 10s
-      retries: 10
-      start_period: 120s
+      retries: 60
+      start_period: 10s
 
 volumes:
   oracle-data:
