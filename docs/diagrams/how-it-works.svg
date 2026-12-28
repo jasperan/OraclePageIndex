@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 676" role="img" aria-label="Indexing: read the layout, rebuild the outline, propose a graph, store it in Oracle. Asking: plan the search, search by text, vector, graph and tree in Oracle, fuse by rank, write an answer that cites pages."><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="#1e1e1e" stroke-width="1.6"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="#868e96" stroke-width="1.6"/></marker></defs><rect width="1080" height="676" rx="12" fill="#ffffff"/><text x="40" y="62" font-family="Helvetica,Arial,sans-serif" font-size="30" fill="#1e1e1e" text-anchor="start">From a PDF to an answer you can check</text>
+<rect x="40" y="92" width="108.0" height="34" rx="12" fill="#b2f2bb" stroke="#2f9e44" stroke-width="1.2"/>
+<text x="94.0" y="114" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#2f9e44" text-anchor="middle">plain code</text>
+<rect x="158.0" y="92" width="136.8" height="34" rx="12" fill="#a5d8ff" stroke="#1971c2" stroke-width="1.2"/>
+<text x="226.4" y="114" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#1971c2" text-anchor="middle">language model</text>
+<rect x="304.8" y="92" width="165.6" height="34" rx="12" fill="#99e9f2" stroke="#0c8599" stroke-width="1.2"/>
+<text x="387.6" y="114" font-family="Helvetica,Arial,sans-serif" font-size="14" fill="#0c8599" text-anchor="middle">Oracle AI Database</text>
+<text x="40" y="168" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#868e96" text-anchor="start">Index, once per document</text>
+<rect x="40" y="184" width="220" height="112" rx="12" fill="#b2f2bb" stroke="#2f9e44" stroke-width="1.8"/>
+<text x="150.0" y="223.0" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#2f9e44" text-anchor="middle" font-weight="600">Read the layout</text>
+<text x="150.0" y="248.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">rows, columns, tables</text>
+<text x="150.0" y="270.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">no running headers</text>
+<rect x="300" y="184" width="220" height="112" rx="12" fill="#b2f2bb" stroke="#2f9e44" stroke-width="1.8"/>
+<text x="410.0" y="223.0" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#2f9e44" text-anchor="middle" font-weight="600">Rebuild the outline</text>
+<text x="410.0" y="248.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">bookmarks or type size</text>
+<text x="410.0" y="270.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">passages with their boxes</text>
+<rect x="560" y="184" width="220" height="112" rx="12" fill="#a5d8ff" stroke="#1971c2" stroke-width="1.8"/>
+<text x="670.0" y="223.0" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#1971c2" text-anchor="middle" font-weight="600">Propose a graph</text>
+<text x="670.0" y="248.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">names and relations</text>
+<text x="670.0" y="270.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">kept if the text confirms them</text>
+<rect x="820" y="184" width="220" height="112" rx="12" fill="#99e9f2" stroke="#0c8599" stroke-width="1.8"/>
+<text x="930.0" y="223.0" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#0c8599" text-anchor="middle" font-weight="600">Store it</text>
+<text x="930.0" y="248.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">one transaction</text>
+<text x="930.0" y="270.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">nine tables, one graph</text>
+<polyline points="264,240 296,240" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="524,240 556,240" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="784,240 816,240" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="40" y="358" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#868e96" text-anchor="start">Ask, as often as you like</text>
+<rect x="40" y="452.0" width="220" height="112" rx="12" fill="#a5d8ff" stroke="#1971c2" stroke-width="1.8"/>
+<text x="150.0" y="491.0" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#1971c2" text-anchor="middle" font-weight="600">Plan the search</text>
+<text x="150.0" y="516.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">one search per fact</text>
+<text x="150.0" y="538.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">words, names, editions</text>
+<rect x="300" y="374" width="260" height="58" rx="12" fill="#99e9f2" stroke="#0c8599" stroke-width="1.8"/>
+<text x="430.0" y="397.5" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#0c8599" text-anchor="middle" font-weight="600">Text</text>
+<text x="430.0" y="422.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">finds the words</text>
+<rect x="300" y="444" width="260" height="58" rx="12" fill="#99e9f2" stroke="#0c8599" stroke-width="1.8"/>
+<text x="430.0" y="467.5" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#0c8599" text-anchor="middle" font-weight="600">Vector</text>
+<text x="430.0" y="492.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">finds the meaning</text>
+<rect x="300" y="514" width="260" height="58" rx="12" fill="#99e9f2" stroke="#0c8599" stroke-width="1.8"/>
+<text x="430.0" y="537.5" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#0c8599" text-anchor="middle" font-weight="600">Graph</text>
+<text x="430.0" y="562.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">follows the edges</text>
+<rect x="300" y="584" width="260" height="58" rx="12" fill="#99e9f2" stroke="#0c8599" stroke-width="1.8"/>
+<text x="430.0" y="607.5" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#0c8599" text-anchor="middle" font-weight="600">Tree</text>
+<text x="430.0" y="632.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">opens a section, for overviews</text>
+<rect x="600" y="452.0" width="180" height="112" rx="12" fill="#b2f2bb" stroke="#2f9e44" stroke-width="1.8"/>
+<text x="690.0" y="491.0" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#2f9e44" text-anchor="middle" font-weight="600">Fuse by rank</text>
+<text x="690.0" y="516.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">agreement wins</text>
+<text x="690.0" y="538.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">12 passages</text>
+<rect x="820" y="452.0" width="220" height="112" rx="12" fill="#a5d8ff" stroke="#1971c2" stroke-width="1.8"/>
+<text x="930.0" y="491.0" font-family="Helvetica,Arial,sans-serif" font-size="18" fill="#1971c2" text-anchor="middle" font-weight="600">Write the answer</text>
+<text x="930.0" y="516.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">every fact cites a page</text>
+<text x="930.0" y="538.0" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#343a40" text-anchor="middle">code checks the figures</text>
+<polyline points="264,508.0 280,508.0 280,403.0 296,403.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="564,403.0 580,403.0 580,508.0 596,508.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="264,508.0 280,508.0 280,473.0 296,473.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="564,473.0 580,473.0 580,508.0 596,508.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="264,508.0 280,508.0 280,543.0 296,543.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="564,543.0 580,543.0 580,508.0 596,508.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="264,508.0 280,508.0 280,613.0 296,613.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="564,613.0 580,613.0 580,508.0 596,508.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="784,508.0 816,508.0" fill="none" stroke="#1e1e1e" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#a)"/>
+<polyline points="930,300 930,336 430,336 430,370" fill="none" stroke="#868e96" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#g)"/></svg>
