@@ -158,7 +158,7 @@ class Retriever:
             entities.update((e["entity_id"], e) for e in seeds)
             relations.update((tuple(r.values()), r) for r in edges)
             for channel, ranked in by_channel.items():
-                for passage_id in ranked[:limit]:
+                for passage_id in ranked:
                     found_by.setdefault(passage_id, {})[channel] = None
 
         chosen: dict[int, None] = {}

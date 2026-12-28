@@ -5,7 +5,7 @@ Run with ``ORACLE_TEST_DSN=localhost:1521/FREEPDB1 pytest -m integration``. It d
 
 import pytest
 
-from oracle_pageindex.answer import Answerer
+from oracle_pageindex.answer import Answerer, conversation
 from oracle_pageindex.db import Trace
 from oracle_pageindex.index import EmbedModelMismatch, index_pdf
 from oracle_pageindex.retrieve import Plan, Retriever, Search
@@ -134,8 +134,10 @@ def test_answer_is_cited_checked_and_remembered(library, model):
     assert any("GRAPH_TABLE" in q["sql"] for q in events["evidence"]["queries"])
     [turn] = store.recent_turns(answer["session_id"])
     assert turn["question"] == "Who supplies Acme?"
-    [stored] = store.conversation(answer["session_id"])
-    assert stored["text"] == answer["text"] and stored["citations"] == answer["citations"]
+    [stored] = conversation(store, answer["session_id"])
+    assert stored == {"question": turn["question"]} | {
+        k: answer[k] for k in ("text", "citations", "unverified", "uncited")
+    }
 
 
 def test_a_large_library_is_shortlisted_for_the_planner(library, model, monkeypatch):

@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__
-from .answer import Answerer, Event
+from .answer import Answerer, Event, conversation
 from .config import Settings
 from .db import Database
 from .extract import ENTITY_TYPES
@@ -47,18 +47,21 @@ class PageRenderer:
     def __init__(self, store: Store, keep: int = 4):
         self._store = store
         self._keep = keep
-        self._open: OrderedDict[int, pymupdf.Document] = OrderedDict()
+        self._open: OrderedDict[str, pymupdf.Document] = OrderedDict()  # by hash: ids start over after a reset
         self._lock = threading.Lock()
 
     def png(self, doc_id: int, page: int, width: int) -> bytes | None:
+        file = self._store.file_hash(doc_id)
+        if file is None:
+            return None
         with self._lock:
-            doc = self._open.pop(doc_id, None)
+            doc = self._open.pop(file, None)
             if doc is None:
                 data = self._store.pdf(doc_id)
                 if data is None:
                     return None
                 doc = pymupdf.open(stream=data, filetype="pdf")
-            self._open[doc_id] = doc
+            self._open[file] = doc
             while len(self._open) > self._keep:
                 self._open.popitem(last=False)[1].close()
             if not 1 <= page <= doc.page_count:
@@ -140,8 +143,8 @@ def create_app(
         return _found(request.app.state.store.entity(entity_id), "entity")
 
     @app.get("/api/conversations/{session_id}")
-    def conversation(request: Request, session_id: str) -> list[dict]:
-        return _found(request.app.state.store.conversation(session_id), "conversation")
+    def stored_conversation(request: Request, session_id: str) -> list[dict]:
+        return _found(conversation(request.app.state.store, session_id), "conversation")
 
     @app.post("/api/ask")
     def ask(request: Request, body: Question) -> StreamingResponse:

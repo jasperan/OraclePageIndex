@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from oracle_pageindex import llm as llm_module
-from oracle_pageindex.llm import LLMError, Ollama
+from oracle_pageindex.llm import CUT_OFF, LLMError, Ollama
 
 SCHEMA = {"type": "object"}
 
@@ -78,6 +78,12 @@ def test_error_in_the_middle_of_a_stream_is_raised(monkeypatch):
     lines = '{"message": {"content": "Net "}}\n{"error": "out of memory"}\n'
     with pytest.raises(LLMError, match="out of memory"):
         list(client(lambda r: httpx.Response(200, text=lines), monkeypatch).stream([]))
+
+
+def test_a_reply_that_hits_the_limit_says_so(monkeypatch):
+    line = '{"message": {"content": "B [1] and"}, "done": true, "done_reason": "length"}'
+    reply = client(lambda r: httpx.Response(200, text=line), monkeypatch).stream([])
+    assert "".join(reply) == f"B [1] and\n\n{CUT_OFF}"
 
 
 def test_stream_yields_text_as_it_arrives(monkeypatch):

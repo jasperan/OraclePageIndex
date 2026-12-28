@@ -37,6 +37,20 @@ def test_the_longest_name_wins():
     assert index.count("A Mac Studio, a Mac, a MAC.") == {"studio": 1, "mac": 1, "address": 1}
 
 
+def test_a_name_of_several_words_counts_inside_a_longer_one():
+    index = NameIndex(
+        {"NVIDIA DGX Cloud": "nvidia dgx", "DGX Cloud": "dgx", "Cloud": "cloud", "DGX Cloud Lepton": "lepton"}
+        | {"Taiwan Semiconductor": "tsmc", "Taiwan Semiconductor Manufacturing": "tsmc"}
+    )
+    assert index.count("NVIDIA DGX Cloud, a Cloud. DGX Cloud Lepton.") == {
+        "nvidia dgx": 1,
+        "dgx": 2,
+        "cloud": 1,
+        "lepton": 1,
+    }
+    assert index.count("Taiwan Semiconductor Manufacturing") == {"tsmc": 1}
+
+
 @pytest.mark.parametrize(
     "name, text, hits",
     [

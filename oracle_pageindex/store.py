@@ -48,6 +48,10 @@ class Store:
         rows = self.db.query("SELECT doc_id, title FROM opi_documents WHERE sha256 = :h", h=sha256)
         return rows[0] if rows else None
 
+    def file_hash(self, doc_id: int) -> str | None:
+        rows = self.db.query("SELECT sha256 FROM opi_documents WHERE doc_id = :id", id=doc_id)
+        return rows[0]["sha256"] if rows else None
+
     def pdf(self, doc_id: int) -> bytes | None:
         rows = self.db.query("SELECT pdf FROM opi_documents WHERE doc_id = :id", id=doc_id)
         return rows[0]["pdf"] if rows else None
@@ -315,13 +319,13 @@ class Store:
         )
         cited = self.db.query(
             """
-            SELECT turn_id, marker, passage_id, doc_id, section_id, doc_title, page, heading, boxes
+            SELECT g.*, (SELECT text FROM opi_passages p WHERE p.passage_id = g.passage_id) AS text
             FROM GRAPH_TABLE (document_graph
                 MATCH (t IS turn) -[c IS cites]-> (p IS passage) <-[IS has_passage]- (s IS section)
                       <-[IS contains]- (d IS document)
                 WHERE t.session_id = :s
                 COLUMNS (t.turn_id, c.marker, p.passage_id, p.doc_id, s.section_id, d.title AS doc_title,
-                         p.page, p.heading, p.boxes))
+                         p.page, p.heading, p.boxes)) g
             ORDER BY turn_id, marker""",
             s=session_id,
         )

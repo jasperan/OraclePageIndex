@@ -158,7 +158,7 @@ def cmd_ask(args, settings: Settings) -> int:
     for event in answerer.ask(args.question, args.session, args.passages):
         if event.kind == "plan":
             for search in event.data["searches"]:
-                err.print(f"[dim]looking for: {search['query']}[/]")
+                err.print(Text(f"looking for: {search['query']}", style="dim"))
         elif event.kind == "evidence":
             evidence = event.data
             if args.sql:
@@ -191,7 +191,7 @@ def _print_queries(queries: list[dict]) -> None:
     for q in queries:
         out.print(f"\n[bold]{q['purpose']}[/]  [dim]{q['rows']} rows, {q['ms']} ms[/]")
         out.print(Syntax(q["sql"], "sql", theme="ansi_dark", background_color="default", word_wrap=True))
-        out.print(f"[dim]{', '.join(f':{k} = {v!r}' for k, v in q['binds'].items())}[/]")
+        out.print(Text(", ".join(f":{k} = {v!r}" for k, v in q["binds"].items()), style="dim"))
 
 
 def cmd_docs(args, settings: Settings) -> int:
@@ -221,9 +221,12 @@ def cmd_outline(args, settings: Settings) -> int:
 
 
 def cmd_diff(args, settings: Settings) -> int:
-    rows = Store(_connect(settings)).changes(args.group, args.old, args.new, args.type and args.type.upper())
-    if not rows:
-        raise CommandError(f"No editions {args.old} and {args.new} in group {args.group!r}. See: oracle-pageindex docs")
+    store = Store(_connect(settings))
+    editions = {d["doc_version"] for d in store.documents() if d["doc_group"] == args.group}
+    for edition in (args.old, args.new):
+        if edition not in editions:
+            raise CommandError(f"There is no edition {edition} of {args.group!r}. See: oracle-pageindex docs")
+    rows = store.changes(args.group, args.old, args.new, args.type and args.type.upper())
     table = Table("entity", "type", str(args.old), str(args.new), "", box=None, header_style="dim")
     for r in [r for r in rows if r["old_hits"] != r["new_hits"]][: args.limit]:
         note = "new" if not r["old_hits"] else "gone" if not r["new_hits"] else ""
@@ -314,7 +317,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("question")
     p.add_argument("--session", help="continue an earlier conversation")
     p.add_argument("--sql", action="store_true", help="show every query that ran")
-    p.add_argument("--passages", type=int, default=12, help="how many passages the model reads (default 12)")
+    p.add_argument(
+        "--passages", type=int, choices=range(1, 31), default=12, metavar="N", help="passages to read (default 12)"
+    )
 
     add("docs", cmd_docs, "list the documents")
 

@@ -17,14 +17,14 @@ export const reader = {
     return `page ${page}` + (printed && printed !== String(page) ? ` (printed ${printed})` : "");
   },
 
-  open(docId, page, { boxes = [], marker = null, section = null } = {}) {
+  open(docId, page, { boxes = [], marker = null, section = null, passage = null } = {}) {
     this.doc = this.documents.find((d) => d.doc_id === docId);
     if (!this.doc) return;
     this.page = Math.min(Math.max(1, page), this.doc.page_count);
 
     // Images are cached; ids start over after a reset, the time of indexing does not.
     const src = `/api/documents/${docId}/pages/${this.page}.png?width=${this.zoom > 1 ? 2400 : 1400}&indexed=${encodeURIComponent(this.doc.created_at)}`;
-    this.shown = [boxes, marker];
+    this.shown = { boxes, marker, section, passage };
     const show = () => mark(boxes, marker);
     $("marks").replaceChildren();
     if (image.getAttribute("src") === src && image.complete) show();
@@ -42,7 +42,10 @@ export const reader = {
     $("previous").disabled = this.page === 1;
     $("next").disabled = this.page === this.doc.page_count;
     history.replaceState(null, "", `#${docId}/${this.page}`);
-    for (const c of document.querySelectorAll(".cite")) c.classList.toggle("on", marker !== null && c.dataset.marker === String(marker));
+    // Every answer has its own [1], so the number alone does not say which citation is open.
+    for (const c of document.querySelectorAll(".turn .cite")) {
+      c.classList.toggle("on", passage !== null && c.closest(".turn").cited?.get(Number(c.dataset.marker)) === passage);
+    }
     this.onchange(docId, this.page, section);
   },
 
@@ -97,8 +100,7 @@ $("next").onclick = () => reader.turn(1);
 for (const [id, by] of [["zoom-out", -0.5], ["zoom-in", 0.5]]) {
   $(id).onclick = () => {
     reader.setZoom(reader.zoom + by);
-    const [boxes, marker] = reader.shown;
-    if (reader.doc) reader.open(reader.doc.doc_id, reader.page, { boxes, marker });
+    if (reader.doc) reader.open(reader.doc.doc_id, reader.page, reader.shown);
   };
 }
 $("page").onchange = (e) => reader.doc && reader.open(reader.doc.doc_id, Number.parseInt(e.target.value, 10) || reader.page);

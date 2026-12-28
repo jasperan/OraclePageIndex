@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/web/style.css">
 </head>
 <body>
+  <button id="skip">Skip to the question</button>
   <aside id="library" aria-label="Library">
     <h1>OraclePageIndex</h1>
     <nav id="documents" aria-label="Documents"></nav>
@@ -29,7 +30,7 @@
     <section id="ask" role="tabpanel" aria-labelledby="tab-ask">
       <div id="conversation"></div>
       <form id="composer">
-        <textarea id="question" rows="1" maxlength="1000" placeholder="Ask about these documents" aria-label="Question"></textarea>
+        <textarea id="question" rows="1" maxlength="1000" placeholder="Ask about these documents (press /)" aria-label="Question" aria-keyshortcuts="/"></textarea>
         <button type="submit" id="send">Ask</button>
       </form>
     </section>

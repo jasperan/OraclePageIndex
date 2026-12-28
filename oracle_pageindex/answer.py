@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 
 from .db import Trace
 from .index import check_embed_model
-from .llm import LLMError, Ollama
+from .llm import CUT_OFF, LLMError, Ollama
 from .retrieve import Evidence, Plan, Retriever
 from .store import Store
 
@@ -87,10 +87,19 @@ class Answerer:
                 "text": text,
                 "session_id": session_id,
                 "citations": [{"marker": n, **{k: p[k] for k in shown}} for n, p in enumerate(cited, 1)],
-                "unverified": unverified_figures(text, question, [f"{p['heading']}\n{p['text']}" for p in cited]),
-                "uncited": uncited_statements(text) if evidence.passages else [],
+                **check(question, text, cited),
             },
         )
+
+
+def conversation(store: Store, session_id: str) -> list[dict]:
+    """A stored conversation, with every answer checked again against the passages it cites."""
+    turns = store.conversation(session_id)
+    for turn in turns:
+        turn |= check(turn["question"], turn["text"], turn["citations"])
+        for passage in turn["citations"]:
+            del passage["text"]
+    return turns
 
 
 def messages(plan: Plan, evidence: Evidence) -> list[dict]:
@@ -146,15 +155,28 @@ class Citations:
 # -- checks on the finished answer ---------------------------------------------------------------
 
 _SCALE = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12}
+_SCALE |= {"k": 1e3, "m": 1e6, "mn": 1e6, "b": 1e9, "bn": 1e9, "t": 1e12}
 _FIGURE = re.compile(
-    r"(?<![\w.,])(?P<currency>[$€£¥]\s?)?(?P<number>\d[\d,]*(?:\.\d+)?)(?!-?[A-Za-z]|[\d,]*\d)"
-    r"(?P<percent>\s?%|\s+percent(?:age)?\b)?(?:\s+(?P<scale>thousand|million|billion|trillion)\b)?",
+    r"(?<![\w.,])(?P<currency>[$€£¥]\s?)?(?P<number>\d[\d,]*(?:\.\d+)?)"
+    r"(?:(?(currency)\s?(?P<short>bn|mn|[kmbt])\b|(?!))"  # $5B, but not the 5B of a model's name
+    r"|(?!\.\d|[\d,]*\d|-?[A-Za-z])"
+    r"(?(currency)|(?P<percent>[ \t]?%|[ \t]+percent(?:age)?\b)?)(?:\s+(?P<scale>thousand|million|billion|trillion)\b)?)",
     re.I,
 )
 _TABLE_UNIT = re.compile(r"\bin (thousand|million|billion)s\b", re.I)
 _ADMISSION = re.compile(
-    r"\bnot\b.{0,40}\b(?:state|provide|contain|mention|specif|say|include|give|disclose|found)", re.I
+    r"\b(?:excerpts?|documents?|filings?|passages?|texts?|sources?|context|information)\b.{0,60}\b(?:not?|nor|nothing)\b"
+    r"|\bnot (?:\w+ ){0,3}(?:state|provide|contain|mention|specifie|disclose|found)d?\b",
+    re.I,
 )
+
+
+def check(question: str, text: str, cited: list[dict]) -> dict[str, list[str]]:
+    """What a reader should look at before trusting an answer."""
+    return {
+        "unverified": unverified_figures(text, question, [f"{p['heading']}\n{p['text']}" for p in cited]),
+        "uncited": uncited_statements(text),
+    }
 
 
 def unverified_figures(text: str, question: str, sources: list[str]) -> list[str]:
@@ -168,12 +190,13 @@ def unverified_figures(text: str, question: str, sources: list[str]) -> list[str
     for line in text.splitlines():
         for m in _FIGURE.finditer(re.sub(r"^\s*\d+[.)]\s|\[\d+\]", " ", line)):
             digits = m["number"].replace(",", "")
-            plain = not (m["currency"] or m["percent"] or m["scale"])
+            unit = (m["scale"] or m["short"] or "").lower()
+            plain = not (m["currency"] or m["percent"] or unit)
             if plain and (len(digits) == 1 or digits in asked):  # "3 customers", "in 2024"
                 continue
-            scale = _SCALE.get((m["scale"] or "").lower(), 1)
+            scale = _SCALE.get(unit, 1)
             value = float(digits) * scale
-            slack = 0.501 * 10 ** -len(digits.partition(".")[2]) * scale if m["scale"] or "." in digits else 0
+            slack = 0.501 * 10 ** -len(digits.partition(".")[2]) * scale if unit or "." in digits else 0
             if not any(
                 percent == bool(m["percent"]) and any(abs(value - number * unit) <= slack for unit in units)
                 for number, units, percent in printed
@@ -190,23 +213,30 @@ def _printed_figures(source: str) -> Iterator[tuple[float, set[float], bool]]:
     in_table = {_SCALE[unit.lower()] for unit in _TABLE_UNIT.findall(source)}
     for m in _FIGURE.finditer(source):
         number = float(m["number"].replace(",", ""))
-        yield (
-            number,
-            {_SCALE[m["scale"].lower()]} if m["scale"] else {1, *(in_table or _SCALE.values())},
-            bool(m["percent"]),
-        )
-        if not (m["currency"] or m["percent"] or m["scale"]) and number <= 100:
+        unit = (m["scale"] or m["short"] or "").lower()
+        yield number, {_SCALE[unit]} if unit else {1, *(in_table or _SCALE.values())}, bool(m["percent"])
+        if not (m["currency"] or m["percent"] or unit) and number <= 100:
             yield number, {1}, True  # a column headed "%" prints bare numbers
 
 
 def uncited_statements(text: str) -> list[str]:
-    """Paragraphs and list items without any citation, apart from introductions and admissions of ignorance."""
+    """Paragraphs, list items and tables without any citation.
+
+    Introductions and admissions of ignorance need none. A table may have its sources in the line above or below.
+    """
     lines = [line.strip(" *-•") for line in text.splitlines() if line.strip()]
-    return [
-        line
-        for line in lines
-        if not re.search(r"\[\d+\]", line)
-        and not line.endswith(":")
-        and not _ADMISSION.search(line)
-        and not line.startswith("|")
-    ]
+    blocks: list[str] = []
+    for line in lines:
+        if line.startswith("|") and blocks and blocks[-1].startswith("|"):
+            blocks[-1] += f"\n{line}"
+        else:
+            blocks.append(line)
+    cited = [bool(re.search(r"\[\d+\]", block)) for block in blocks]
+    missing = []
+    for n, block in enumerate(blocks):
+        if block.startswith("|"):
+            if not any(cited[max(0, n - 1) : n + 2]):
+                missing.append("Table: " + ", ".join(c.strip() for c in block.splitlines()[0].split("|") if c.strip()))
+        elif not (cited[n] or block.endswith(":") or block in (NO_EVIDENCE, CUT_OFF) or _ADMISSION.search(block)):
+            missing.append(block)
+    return missing

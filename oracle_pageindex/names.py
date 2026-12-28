@@ -29,27 +29,37 @@ def without_suffix(name: str) -> str:
 
 
 class NameIndex:
-    """Finds many names in a text in one pass. The longest name wins: "Mac Studio" is not a "Mac"."""
+    """Finds many names in a text in one pass.
+
+    Inside a longer name, a name of several words still counts: "generative and agentic AI" mentions "agentic AI".
+    A single word does not: "Mac Studio" is not a "Mac".
+    """
 
     def __init__(self, owners: dict[str, Hashable]):
         """``owners`` maps each spelling to whatever it stands for."""
         self._by_first_word: dict[str, list[tuple[re.Pattern, Hashable]]] = {}
         for name in sorted(owners, key=len, reverse=True):
             if first := re.match(r"\w+", name):
-                self._by_first_word.setdefault(first[0].casefold(), []).append((_pattern(name), owners[name]))
+                self._by_first_word.setdefault(first[0].casefold(), []).append(
+                    (_pattern(name), " " in name, owners[name])
+                )
 
     def count(self, text: str) -> Counter:
         """Owner -> how often one of its names is printed."""
         hits: Counter = Counter()
-        end = 0
+        end = 0  # of the longest name found last
+        inside: set[Hashable] = set()  # whose names were counted within it
         for word in re.finditer(r"(?<![\w-])\w+", text):
-            if word.start() < end:
-                continue
-            for pattern, owner in self._by_first_word.get(word[0].casefold(), ()):
-                if m := pattern.match(text, word.start()):
+            if word.start() >= end:
+                inside = set()
+            for pattern, several_words, owner in self._by_first_word.get(word[0].casefold(), ()):
+                if inside and (owner in inside or not several_words):
+                    continue
+                m = pattern.match(text, word.start())
+                if m and (not inside or m.end() <= end):
                     hits[owner] += 1
-                    end = m.end()
-                    break
+                    inside.add(owner)
+                    end = max(end, m.end())
         return hits
 
 

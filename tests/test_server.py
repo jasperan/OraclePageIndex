@@ -15,12 +15,16 @@ class FakeStore:
 
     def __init__(self):
         self.pdf_reads = 0
+        self.hashes = {1: "first"}
 
     def documents(self):
         return []
 
     def stats(self):
         return {"documents": 0}
+
+    def file_hash(self, doc_id):
+        return self.hashes.get(doc_id)
 
     def pdf(self, doc_id):
         self.pdf_reads += 1
@@ -48,6 +52,15 @@ def test_page_is_rendered_at_the_requested_width_and_the_pdf_read_once(client, s
         assert response.headers["content-type"] == "image/png"
         assert pymupdf.Pixmap(response.content).width == 300
     assert store.pdf_reads == 1
+
+
+def test_a_replaced_or_removed_pdf_is_not_served_from_memory(client, store):
+    page = "/api/documents/1/pages/1.png?width=300"
+    client.get(page)
+    store.hashes = {1: "second"}
+    assert client.get(page).status_code == 200 and store.pdf_reads == 2
+    store.hashes = {}
+    assert client.get(page).status_code == 404
 
 
 @pytest.mark.parametrize(

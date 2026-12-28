@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 _ATTEMPTS = 3
 
+CUT_OFF = "The answer was cut off here, at the length limit."
+
 # Some embedding models are trained with a prefix that says what the text is for.
 _EMBED_PREFIX = {
     "embeddinggemma": {
@@ -61,6 +63,7 @@ class Ollama:
         return parsed
 
     def stream(self, messages: list[dict], max_tokens: int = 1024) -> Iterator[str]:
+        """The reply as it is written. One that reaches the limit says so instead of just ending."""
         body = self._chat_body(messages, max_tokens) | {"stream": True}
         try:
             with self._http.stream("POST", "/api/chat", json=body) as response:
@@ -73,6 +76,8 @@ class Ollama:
                         raise LLMError(f"Ollama stopped while answering: {part['error']}")
                     if text := part["message"]["content"]:
                         yield text
+                    if part.get("done_reason") == "length":
+                        yield f"\n\n{CUT_OFF}"
         except httpx.TransportError as e:
             raise LLMError(self._unreachable(e)) from e
 

@@ -76,6 +76,7 @@ def test_other_ways_models_write_citations(written, shown, cited):
 SOURCES = [
     "Revenue grew 114% to $130,497 million. The gross margin was 73.9%.",
     "(In millions)\nJan 26, 2025 | Jan 28, 2024\nNet income | 72,880 | 26,974\nTax rate (%) | 13.3 | 12.0",
+    "2023 | 2022\nResearch and development | $29,915 | $26,251\nPercentage of total net sales | 8% | 7%",
 ]
 
 
@@ -92,6 +93,10 @@ SOURCES = [
         ("Yes, it was $50 billion [1].", ["$50 billion"]),  # the question said so, no document does
         ("A tax rate of 13.3% [2].", []),
         ("In 2023, 3 products of the H100 class in the 10-K [1].", []),
+        ("It was $26,251 million in 2022 [3].", []),
+        ("$72.9B, then €130.5bn [2].", []),
+        ("$71.9B and $5 B [2].", ["$71.9B", "$5 B"]),
+        ("A 12B model read 3.2.1 of it [1].", []),
     ],
 )
 def test_figures_that_no_cited_passage_prints_are_reported(answer, suspicious):
@@ -101,6 +106,25 @@ def test_figures_that_no_cited_passage_prints_are_reported(answer, suspicious):
 def test_statements_without_a_source_are_reported():
     text = "Revenue grew threefold.\n\nThe reasons:\n* Demand rose [1].\n* Prices rose.\n\nThe excerpts do not state the volume."
     assert uncited_statements(text) == ["Revenue grew threefold.", "Prices rose."]
+
+
+@pytest.mark.parametrize(
+    "text, missing",
+    [
+        ("As follows:\n\n| Year | Sales |\n| :-- | --: |\n| 2024 | 5 |", ["Table: Year, Sales"]),
+        ("As follows:\n\n| Year | Sales |\n| :-- | --: |\n| 2024 | 5 [1] |", []),
+        ("As follows:\n\n| Year | Sales |\n| :-- | --: |\n| 2024 | 5 |\n\n[1][2]", []),
+        (
+            "NVIDIA did not include Intel as a supplier in 2024.",
+            ["NVIDIA did not include Intel as a supplier in 2024."],
+        ),
+        ("The documents do not say who the customers are.", []),
+        ("The amount is not explicitly stated.", []),
+        ("The excerpts contain no information about it.", []),
+    ],
+)
+def test_what_needs_a_source(text, missing):
+    assert uncited_statements(text) == missing
 
 
 @pytest.mark.parametrize(

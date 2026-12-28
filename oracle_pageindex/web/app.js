@@ -130,7 +130,7 @@ function welcome() {
     const questions = suggestions();
     box.append(
       el("h2", {}, `Ask ${plural(state.documents.length, "document")}, ${pages.toLocaleString("en")} pages`),
-      el("p", {}, "Every statement in an answer carries a number. Select it to see the passage highlighted on the original page."),
+      el("p", {}, "The numbers in an answer are its sources. Select one to see the passage highlighted on the original page."),
       el("ul", {}, ...questions.map((q) => el("li", {}, el("button", { onclick: () => ask(q) }, q)))),
     );
   }
@@ -217,6 +217,7 @@ async function resume(sessionId) {
 }
 
 function finish(turn, answer, evidence) {
+  turn.cited = new Map(answer.citations.map((c) => [c.marker, c.passage_id]));
   if (answer.uncited?.length) {
     turn.append(el("p", { className: "unverified" }, `Stated without a source: “${answer.uncited.join("” “")}”`));
   }
@@ -278,7 +279,7 @@ async function* post(path, body, signal) {
 }
 
 function openPassage(passage, marker = null, reveal = true) {
-  reader.open(passage.doc_id, passage.page, { boxes: passage.boxes, marker, section: passage.section_id });
+  reader.open(passage.doc_id, passage.page, { boxes: passage.boxes, marker, section: passage.section_id, passage: passage.passage_id });
   if (reveal && overlay.matches && !document.body.classList.contains("reading")) {
     if (reader.zoom === 1 && innerWidth <= 720) reader.setZoom(2); // a whole page is too small to read on a phone
     beforeReading = document.activeElement;
@@ -392,6 +393,7 @@ $("new-conversation").onclick = () => {
   $("question").focus();
 };
 $("close-reader").onclick = closeReader;
+$("skip").onclick = () => { selectTab("ask"); $("question").focus(); };
 
 const question = $("question");
 const grow = () => { question.style.height = "auto"; question.style.height = `${question.scrollHeight}px`; };
