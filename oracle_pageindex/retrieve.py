@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from .db import Database, Trace
-from .llm import Ollama
+from .llm import LLM
 from .names import name_key
 
 # Channel weights. A mention says less about a passage than its words or its meaning do.
@@ -101,7 +101,7 @@ class Evidence:
 
 
 class Retriever:
-    def __init__(self, db: Database, llm: Ollama, channels: Iterable[str] = CHANNELS):
+    def __init__(self, db: Database, llm: LLM, channels: Iterable[str] = CHANNELS):
         self.db = db
         self.llm = llm
         self.channels = channels

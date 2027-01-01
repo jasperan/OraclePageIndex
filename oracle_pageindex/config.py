@@ -18,6 +18,7 @@ class Settings:
     oracle_password: str = "pageindex"  # pragma: allowlist secret
     oracle_dsn: str = "localhost:1521/FREEPDB1"
     ollama_url: str = "http://localhost:11434"
+    muse_url: str = "http://127.0.0.1:8020/v1"
     model: str = "gemma4:12b"
     embed_model: str = "embeddinggemma"
     num_ctx: int = 16384
@@ -25,7 +26,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> Settings:
-        """Defaults overridden by ``ORACLE_USER``, ``OLLAMA_URL``, ``PAGEINDEX_MODEL`` and friends."""
+        """Defaults overridden by ``ORACLE_USER``, ``OLLAMA_URL``, ``PAGEINDEX_MODEL``, ``PAGEINDEX_MUSE_URL`` and friends."""
         load_dotenv(find_dotenv(usecwd=True))
         settings = cls()
         for name in cls.__slots__:

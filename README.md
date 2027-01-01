@@ -61,6 +61,21 @@ takes about 5 GB and works, but the benchmark below was not run with it.
 
 <sub>Recorded live; the wait for the model is shown at four times the speed.</sub>
 
+## Muse-Glimmer
+
+Muse-Glimmer is a ready-made alternative chat model. It needs its own server (ExLlamaV3 through TabbyAPI, about
+8.7 GB of free GPU memory), not Ollama; see
+[the model page](https://huggingface.co/oracomputing/Muse-Glimmer-1.5-30B-Ora-1.9bpw-OR). Set it in `.env`:
+
+```bash
+PAGEINDEX_MODEL=muse-glimmer
+PAGEINDEX_MUSE_URL=http://127.0.0.1:8020/v1   # the default
+```
+
+It is text-only and has no embeddings, so keep Ollama and `PAGEINDEX_EMBED_MODEL` for those. Its thinking stays out of
+the answers, and requests keep at least 4,096 tokens so the thinking has room to finish. `oracle-pageindex doctor`
+checks its server separately from Ollama.
+
 ## How it works
 
 ![Indexing reads the layout, rebuilds the outline, proposes a graph and stores it in Oracle. Asking plans the search, runs it by text, vector, graph and tree, fuses the results and writes a cited answer.](docs/diagrams/how-it-works.svg)

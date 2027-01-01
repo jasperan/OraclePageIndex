@@ -27,7 +27,7 @@ from .config import Settings, SettingsError
 from .db import Database
 from .extract import ENTITY_TYPES
 from .index import EmbedModelMismatch, index_pdf
-from .llm import LLMError, Ollama
+from .llm import LLM, LLMError, MuseGlimmer, create_llm
 from .store import DuplicateDocument, Store
 
 out = Console(highlight=False)
@@ -69,14 +69,30 @@ def cmd_doctor(args, settings: Settings) -> int:
         db.close()
     except oracledb.Error as e:
         report(False, "database", f"{_first_line(e)}\n{'':16}run: docker compose up -d --wait")
-    llm = Ollama(settings.ollama_url, settings.model, settings.embed_model)
-    try:
-        missing = llm.missing_models()
-        report(True, "ollama", settings.ollama_url)
-        for model in (settings.model, settings.embed_model):
-            report(model not in missing, "model", model if model not in missing else f"run: ollama pull {model}")
-    except LLMError as e:
-        report(False, "ollama", str(e))
+    llm = create_llm(settings)
+    if isinstance(llm, MuseGlimmer):
+        try:
+            llm.check_chat()
+            report(True, "model", f"{settings.model} at {settings.muse_url}")
+        except LLMError as e:
+            report(False, "model", str(e))
+        try:
+            missing = llm.missing_embed_models()
+            report(True, "ollama", settings.ollama_url)
+            if settings.embed_model in missing:
+                report(False, "model", f"run: ollama pull {settings.embed_model}")
+            else:
+                report(True, "model", settings.embed_model)
+        except LLMError as e:
+            report(False, "ollama", str(e))
+    else:
+        try:
+            missing = llm.missing_models()
+            report(True, "ollama", settings.ollama_url)
+            for model in (settings.model, settings.embed_model):
+                report(model not in missing, "model", model if model not in missing else f"run: ollama pull {model}")
+        except LLMError as e:
+            report(False, "ollama", str(e))
     return 0 if healthy else 1
 
 
@@ -271,15 +287,9 @@ def _connect(settings: Settings, need_schema: bool = True) -> Database:
         ) from e
 
 
-def _llm(settings: Settings, cached: bool = False) -> Ollama:
+def _llm(settings: Settings, cached: bool = False) -> LLM:
     home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return Ollama(
-        settings.ollama_url,
-        settings.model,
-        settings.embed_model,
-        settings.num_ctx,
-        home / "oracle-pageindex" / "replies.db" if cached else None,
-    )
+    return create_llm(settings, home / "oracle-pageindex" / "replies.db" if cached else None)
 
 
 def _first_line(e: Exception) -> str:
@@ -293,7 +303,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("-v", "--verbose", action="store_true", help="log what happens inside")
-    parser.add_argument("--model", help="Ollama model, instead of PAGEINDEX_MODEL")
+    parser.add_argument("--model", help="Ollama model, or muse-glimmer, instead of PAGEINDEX_MODEL")
     parser.add_argument("--dsn", help="Oracle DSN, instead of ORACLE_DSN")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 

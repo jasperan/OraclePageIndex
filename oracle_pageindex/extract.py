@@ -14,7 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
-from .llm import LLMError, Ollama
+from .llm import LLM, LLMError
 from .names import NameIndex, abbreviations, name_key, short_forms, without_suffix
 from .outline import Outline, Passage
 
@@ -175,7 +175,7 @@ class Graph:
     failed_chunks: int = 0
 
 
-def profile_document(llm: Ollama, name: str, outline: Outline) -> Profile:
+def profile_document(llm: LLM, name: str, outline: Outline) -> Profile:
     passages = [p for s in outline.sections for p in s.passages]
     first_page = "\n".join(p.text for p in passages if p.page == passages[0].page)[:3000]
     headings = "\n".join("  " * s.depth + s.title for s in outline.sections if s.depth < 2)[:3000]
@@ -183,7 +183,7 @@ def profile_document(llm: Ollama, name: str, outline: Outline) -> Profile:
     return Profile(reply["title"].strip() or name, reply["subject"].strip(), reply["description"].strip())
 
 
-def suggest_questions(llm: Ollama, profile: Profile, headings: list[str], outline: Outline, graph: Graph) -> list[str]:
+def suggest_questions(llm: LLM, profile: Profile, headings: list[str], outline: Outline, graph: Graph) -> list[str]:
     """Questions to start from, written from prose that states figures and from prose that states relations."""
     texts = [f"{h}\n{p.text}" for h, s in zip(headings, outline.sections) for p in s.passages]
     prose = [i for i, text in enumerate(texts) if len(text) > 500 and text.count(" | ") < 4]
@@ -196,7 +196,7 @@ def suggest_questions(llm: Ollama, profile: Profile, headings: list[str], outlin
 
 
 def extract_graph(
-    llm: Ollama,
+    llm: LLM,
     profile: Profile,
     passages: list[Passage],
     workers: int = 4,
@@ -238,7 +238,7 @@ def extract_graph(
 
 
 def _confirmed(
-    llm: Ollama, profile: Profile, passages: list[Passage], graph: Graph, workers: int, progress: Progress
+    llm: LLM, profile: Profile, passages: list[Passage], graph: Graph, workers: int, progress: Progress
 ) -> set[tuple[int, str, int, int]]:
     """The relations that a second reading of their passage confirms.
 
