@@ -28,7 +28,7 @@ from .config import Settings
 from .db import Database
 from .extract import ENTITY_TYPES
 from .index import EmbedModelMismatch
-from .llm import LLMError, Ollama
+from .llm import LLM, LLMError, create_llm
 from .store import Store
 
 logger = logging.getLogger(__name__)
@@ -83,7 +83,7 @@ class WebFiles(StaticFiles):
 def create_app(
     settings: Settings | None = None,
     store: Store | None = None,
-    llm: Ollama | None = None,
+    llm: LLM | None = None,
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1"),
 ) -> FastAPI:
     settings = settings or Settings.from_env()
@@ -94,7 +94,7 @@ def create_app(
         if store is None:
             db = Database(settings.oracle_user, settings.oracle_password, settings.oracle_dsn)
         app.state.store = store or Store(db)
-        app.state.llm = llm or Ollama(settings.ollama_url, settings.model, settings.embed_model, settings.num_ctx)
+        app.state.llm = llm or create_llm(settings)
         app.state.pages = PageRenderer(app.state.store)
         yield
         if db:

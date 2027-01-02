@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 
 from .db import Trace
 from .index import check_embed_model
-from .llm import CUT_OFF, LLMError, Ollama
+from .llm import CUT_OFF, LLM, LLMError
 from .retrieve import Evidence, Plan, Retriever
 from .store import Store
 
@@ -34,7 +34,7 @@ class Event:
 
 
 class Answerer:
-    def __init__(self, store: Store, llm: Ollama, retriever: Retriever | None = None):
+    def __init__(self, store: Store, llm: LLM, retriever: Retriever | None = None):
         self.store = store
         self.llm = llm
         self.retriever = retriever or Retriever(store.db, llm)

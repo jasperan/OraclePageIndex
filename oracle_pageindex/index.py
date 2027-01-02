@@ -12,7 +12,7 @@ from pathlib import Path
 import pymupdf
 
 from .extract import Progress, extract_graph, profile_document, suggest_questions
-from .llm import LLMError, Ollama
+from .llm import LLM, LLMError
 from .names import SMALL_WORDS
 from .outline import read_outline
 from .store import DocumentFile, DuplicateDocument, Store
@@ -43,7 +43,7 @@ Different products, versions, places, people or parts of a whole are not the sam
 
 def index_pdf(
     store: Store,
-    llm: Ollama,
+    llm: LLM,
     path: Path,
     group: str | None = None,
     version: int | None = None,
@@ -132,7 +132,7 @@ def _letters(name: str) -> str:
     return re.sub(r"\W", "", name)
 
 
-def merge_duplicates(store: Store, llm: Ollama) -> int:
+def merge_duplicates(store: Store, llm: LLM) -> int:
     """Merge entities whose names mean the same thing.
 
     Oracle proposes pairs by vector distance between names, spelling rules out the impossible ones
